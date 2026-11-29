@@ -689,7 +689,7 @@ internal fun MediaPlaybackActions(onPlay: () -> Unit, onShuffle: () -> Unit, mod
 }
 
 @Composable
-private fun SharedTrackCover(track: Track, versionCount: Int = 1) {
+internal fun SharedTrackCover(track: Track, versionCount: Int = 1) {
     if (versionCount > 1) {
         top.yukonga.miuix.kmp.basic.BadgedBox(badge = {
             top.yukonga.miuix.kmp.basic.Badge { Text(versionCount.toString()) }

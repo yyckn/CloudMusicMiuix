@@ -16,7 +16,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hypermusic.miuix.data.model.Track
 import top.yukonga.miuix.kmp.basic.BasicComponent
-import top.yukonga.miuix.kmp.basic.BasicComponentDefaults
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
@@ -29,6 +28,7 @@ fun TrackItem(
 ) {
     BasicComponent(
         modifier = modifier.fillMaxWidth(),
+        startAction = { SharedTrackCover(track) },
         endActions = {
             Text(
                 text = formatDuration(track.duration),
