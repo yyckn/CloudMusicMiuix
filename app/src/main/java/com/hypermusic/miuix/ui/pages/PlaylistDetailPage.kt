@@ -1,4 +1,7 @@
 package com.hypermusic.miuix.ui.pages
+
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.painter.Painter
 import com.hypermusic.miuix.ui.components.PageBackButton
 import androidx.compose.material.icons.rounded.MyLocation
 import com.hypermusic.miuix.ui.components.pageViewportTopInset
@@ -53,10 +56,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
 import com.hypermusic.miuix.ui.components.BlurredBar
-import com.hypermusic.miuix.ui.components.pageLayerBackdrop
-import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
+import com.hypermusic.miuix.ui.components.CoverDetailScaffold
 import com.hypermusic.miuix.ui.components.sharedCover
 import com.hypermusic.miuix.ui.components.AsyncImage
 import com.hypermusic.miuix.data.model.PlaylistDetail
@@ -71,7 +72,6 @@ import top.yukonga.miuix.kmp.basic.FloatingActionButton
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
@@ -213,16 +213,18 @@ fun PlaylistDetailPage(
         if (pageSearch.active) pageSearch.close() else onBackClick()
     }
 
-    val blurBackdrop = rememberPageBlurBackdrop()
-
-    Scaffold(
+    CoverDetailScaffold(
+        coverUrl = playlistDetail?.info?.coverImgUrl?.ifBlank { initialCoverUrl } ?: initialCoverUrl,
+        showCoverBackground = !isLocalMusic,
         modifier = modifier,
-        topBar = {
+        listState = displayedListState,
+        topBarOffset = { scrollBehavior.state.heightOffset },
+        topBar = { blurBackdrop, barColor, _ ->
             BlurredBar(backdrop = blurBackdrop) {
                 TopAppBar(
                     title = displayTitle.ifBlank { "歌单详情" },
                     largeTitle = if (isLocalMusic) "本地音乐" else if (isTopChart) (playlistDetail?.info?.title ?: initialTitle) else "歌单详情",
-                    color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    color = barColor,
                     defaultWindowInsetsPadding = false,
                     scrollBehavior = scrollBehavior,
                     actions = {
@@ -250,7 +252,7 @@ fun PlaylistDetailPage(
                 }
             }
         }
-    ) { paddingValues ->
+    ) { paddingValues, cover ->
         PullToRefresh(
             isRefreshing = isRefreshing && !pageSearch.active,
             onRefresh = {
@@ -272,8 +274,7 @@ fun PlaylistDetailPage(
             modifier = Modifier
                 .fillMaxSize()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .pageLayerBackdrop(blurBackdrop),
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()),
                 start = 12.dp,
                 end = 12.dp,
@@ -284,7 +285,7 @@ fun PlaylistDetailPage(
             if (!pageSearch.active) item {
                 PlaylistHeader(
                     detail = playlistDetail,
-                    initialCoverUrl = initialCoverUrl,
+                    cover = cover,
                     initialTitle = displayTitle,
                     sharedCoverKey = sharedCoverKey,
                     isTopChart = isTopChart,
@@ -592,7 +593,7 @@ fun PlaylistDetailPage(
 @Composable
 private fun PlaylistHeader(
     detail: PlaylistDetail?,
-    initialCoverUrl: String,
+    cover: Painter,
     initialTitle: String,
     sharedCoverKey: String?,
     isTopChart: Boolean,
@@ -605,7 +606,6 @@ private fun PlaylistHeader(
     sharedTransitionScope: SharedTransitionScope,
     animatedVisibilityScope: AnimatedVisibilityScope
 ) {
-    val coverUrl = detail?.info?.coverImgUrl?.ifBlank { initialCoverUrl } ?: initialCoverUrl
     val title = initialTitle.ifBlank { detail?.info?.title.orEmpty() }
     val count = detail?.tracks?.size ?: 0
     val summary = if (isTopChart && !detail?.info?.description.isNullOrBlank())
@@ -614,13 +614,12 @@ private fun PlaylistHeader(
         ResponsiveMediaHeader(title = title, details = listOf(summary), showFavorite = showFavoritePlaylist,
             favoriteCollected = favoritePlaylistCollected, favoriteEnabled = !favoritePlaylistInProgress, onFavorite = onFavoritePlaylist,
             onPlay = onPlayAllClick, onShuffle = onShuffleClick) { coverModifier ->
-            AsyncImage(imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current, com.hypermusic.miuix.data.cache.ImageCaches.Kind.COVER),
-                model = coverUrl, contentDescription = title,
+            Image(painter = cover, contentDescription = title,
                 modifier = coverModifier.clip(RoundedCornerShape(12.dp)).then(
                     if (isTopChart) Modifier.pressable(interactionSource = remember { MutableInteractionSource() }, indication = TiltFeedback())
                     else Modifier
                 ).sharedCover(sharedCoverKey),
-                contentScale = ContentScale.Crop, error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter())
+                contentScale = ContentScale.Crop)
         }
     }
 

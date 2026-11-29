@@ -1,4 +1,7 @@
 package com.hypermusic.miuix.ui.pages
+
+import androidx.compose.foundation.Image
+import androidx.compose.ui.graphics.painter.Painter
 import com.hypermusic.miuix.ui.components.PageBackButton
 import androidx.compose.material.icons.rounded.MyLocation
 import com.hypermusic.miuix.data.cache.*
@@ -49,12 +52,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
 import com.hypermusic.miuix.ui.components.BlurredBar
-import com.hypermusic.miuix.ui.components.pageLayerBackdrop
-import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
+import com.hypermusic.miuix.ui.components.CoverDetailScaffold
 import com.hypermusic.miuix.ui.components.sharedCover
-import com.hypermusic.miuix.ui.components.AsyncImage
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.api.QqMusicApi
 import com.hypermusic.miuix.data.model.AlbumInfo
@@ -71,7 +71,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -305,16 +304,17 @@ fun AlbumPage(
         isRefreshing = false
     }
 
-    val blurBackdrop = rememberPageBlurBackdrop()
-
-    Scaffold(
+    CoverDetailScaffold(
+        coverUrl = albumInfo?.picUrl?.ifBlank { initialCoverUrl } ?: initialCoverUrl,
         modifier = modifier,
-        topBar = {
+        listState = displayedListState,
+        topBarOffset = { scrollBehavior.state.heightOffset },
+        topBar = { blurBackdrop, barColor, _ ->
             BlurredBar(backdrop = blurBackdrop) {
                 TopAppBar(
                     title = albumInfo?.name ?: "专辑详情",
                     largeTitle = "专辑详情",
-                    color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    color = barColor,
                     scrollBehavior = scrollBehavior,
                     actions = {
                         PageContentMenu(pageSearch, albumSongs, downloadEnabled = !isLoading)
@@ -342,7 +342,7 @@ fun AlbumPage(
                 }
             }
         }
-    ) { paddingValues ->
+    ) { paddingValues, cover ->
         PullToRefresh(
             isRefreshing = isRefreshing && !pageSearch.active,
             onRefresh = { if (!pageSearch.active && !isLoading) { isRefreshing = true; refreshGeneration++ } },
@@ -357,8 +357,7 @@ fun AlbumPage(
             modifier = Modifier
                 .fillMaxSize()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .pageLayerBackdrop(blurBackdrop),
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.Standard),
             overscrollEffect = null
         ) {
@@ -367,7 +366,7 @@ fun AlbumPage(
             if (!pageSearch.active) item {
                 AlbumHeader(
                     albumInfo = albumInfo,
-                    initialCoverUrl = initialCoverUrl,
+                    cover = cover,
                     sharedCoverKey = sharedCoverKey,
                     trackCount = albumSongs.size,
                     onPlayAllClick = { onPlayAllClick(albumSongs) },
@@ -598,7 +597,7 @@ fun AlbumPage(
 @Composable
 private fun AlbumHeader(
     albumInfo: AlbumInfo?,
-    initialCoverUrl: String,
+    cover: Painter,
     sharedCoverKey: String?,
     trackCount: Int,
     onPlayAllClick: () -> Unit,
@@ -616,11 +615,10 @@ private fun AlbumHeader(
     ResponsiveMediaHeader(title = albumInfo?.name.orEmpty(), details = details, showFavorite = showFavorite,
         favoriteCollected = favoriteCollected, favoriteEnabled = favoriteEnabled,
         onFavorite = onFavorite, onPlay = onPlayAllClick, onShuffle = onShuffleClick) { coverModifier ->
-        AsyncImage(imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current, com.hypermusic.miuix.data.cache.ImageCaches.Kind.COVER),
-            model = albumInfo?.picUrl?.ifBlank { initialCoverUrl } ?: initialCoverUrl,
+        Image(painter = cover,
             contentDescription = albumInfo?.name,
             modifier = coverModifier.clip(RoundedCornerShape(12.dp)).sharedCover(sharedCoverKey),
-            contentScale = ContentScale.Crop, error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter())
+            contentScale = ContentScale.Crop)
     }
 
 }

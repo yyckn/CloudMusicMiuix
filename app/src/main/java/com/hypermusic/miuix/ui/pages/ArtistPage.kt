@@ -55,19 +55,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
 import com.hypermusic.miuix.ui.components.BlurredBar
-import com.hypermusic.miuix.ui.components.pageLayerBackdrop
-import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
+import com.hypermusic.miuix.ui.components.CoverDetailScaffold
 import com.hypermusic.miuix.ui.components.sharedCover
 import com.hypermusic.miuix.ui.components.albumCoverKey
 import com.hypermusic.miuix.ui.components.AsyncImage
-import coil.compose.rememberAsyncImagePainter
-import coil.request.ImageRequest
 import androidx.compose.foundation.Image
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.model.AlbumInfo
 import com.hypermusic.miuix.data.model.ArtistInfo
@@ -84,7 +78,6 @@ import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
-import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
@@ -253,17 +246,6 @@ fun ArtistPage(
     val currentTrackIndex = remember(visibleSongs, currentTrack) {
         visibleSongs.indexOfFirst { it.id == currentTrack?.id && it.source == currentTrack.source }
     }
-    val avatarContext = LocalContext.current
-    val avatarSize = with(LocalDensity.current) { 240.dp.roundToPx() }
-    val artistAvatar = rememberAsyncImagePainter(
-        model = remember(avatarContext, artistInfo?.picUrl, avatarSize) {
-            ImageRequest.Builder(avatarContext).data(artistInfo?.picUrl).size(avatarSize).build()
-        },
-        imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(avatarContext, com.hypermusic.miuix.data.cache.ImageCaches.Kind.ARTIST),
-        error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter(),
-        fallback = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
-    )
-
     // 获取专辑歌手信息
     LaunchedEffect(selectedTrack?.source, selectedTrack?.albumId) {
         albumArtist = null
@@ -470,17 +452,19 @@ fun ArtistPage(
         }
     }
     val showCollapsedArtistAvatar = artistInfo != null && scrollBehavior.state.collapsedFraction >= 0.99f
-    val blurBackdrop = rememberPageBlurBackdrop()
-
-    Scaffold(
+    CoverDetailScaffold(
+        coverUrl = artistInfo?.picUrl.orEmpty(),
+        imageKind = com.hypermusic.miuix.data.cache.ImageCaches.Kind.ARTIST,
         modifier = modifier,
-        topBar = {
+        listState = displayedListState,
+        topBarOffset = { scrollBehavior.state.heightOffset },
+        topBar = { blurBackdrop, barColor, artistAvatar ->
             BlurredBar(backdrop = blurBackdrop) {
                 Box {
                     TopAppBar(
                         title = if (showCollapsedArtistAvatar) "" else artistInfo?.name.orEmpty(),
                         largeTitle = "歌手",
-                        color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                        color = barColor,
                         scrollBehavior = scrollBehavior,
                         actions = {
                             PageContentMenu(pageSearch, artistSongs, downloadEnabled = !isLoading, loadAll = {
@@ -536,7 +520,7 @@ fun ArtistPage(
                 }
             }
         }
-    ) { paddingValues ->
+    ) { paddingValues, artistAvatar ->
         PullToRefresh(
             isRefreshing = isRefreshing && !pageSearch.active,
             onRefresh = { if (!pageSearch.active && !isLoading) { isRefreshing = true; refreshGeneration++ } },
@@ -551,8 +535,7 @@ fun ArtistPage(
             modifier = Modifier
                 .fillMaxSize()
                 .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .pageLayerBackdrop(blurBackdrop),
+                .nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.Standard),
             overscrollEffect = null
         ) {

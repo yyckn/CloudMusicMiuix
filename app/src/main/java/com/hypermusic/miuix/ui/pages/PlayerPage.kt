@@ -2144,7 +2144,7 @@ private fun PlayerDragHandle(color: Color, modifier: Modifier = Modifier) {
         val width = (48f + 10f * progress).dp.toPx()
         val height = (4f + progress).dp.toPx()
         drawRoundRect(
-            color = color.copy(alpha = 0.45f - 0.15f * progress),
+            color = color.copy(alpha = 0.45f + 0.20f * progress),
             topLeft = Offset((size.width - width) / 2f, (size.height - height) / 2f),
             size = Size(width, height),
             cornerRadius = CornerRadius(height / 2f),
