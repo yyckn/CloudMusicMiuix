@@ -478,6 +478,7 @@ fun MainScreen(
 
     SharedTransitionLayout {
     val coverCorners = remember { com.hypermusic.miuix.ui.components.CoverCorners() }
+    val playerCoverDrag = remember { com.hypermusic.miuix.ui.components.PlayerCoverDragState() }
     Box(modifier = Modifier
         .fillMaxSize()
         .clickable(enabled = false) {} // 确保点击事件正确传递
@@ -498,7 +499,10 @@ fun MainScreen(
             androidx.compose.runtime.CompositionLocalProvider(
                 com.hypermusic.miuix.ui.components.LocalCoverTransitionScope provides this@SharedTransitionLayout,
                 com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope provides this,
-                com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners
+                com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners,
+                com.hypermusic.miuix.ui.components.LocalMiniPlayerCoverVisible provides
+                    if (screen == currentScreen) !showPlayerPage else null,
+                com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
             ) {
             when (screen) {
                 is Screen.Main -> {
@@ -802,6 +806,7 @@ fun MainScreen(
                                             floatingBottomMargin = bottomMargin,
                                             compact = compact,
                                             enableSwipeUp = swipeEnabled,
+                                            allowInteractiveSwipeUp = !layoutSwipe || !floatingBarAttached,
                                             modifier = barModifier
                                         )
                                     }
@@ -2336,102 +2341,110 @@ fun MainScreen(
         var isPlayerDrawerOpen by remember { mutableStateOf(false) }
         SwipeablePlayerSheet(
             isVisible = showPlayerPage,
-            onShow = { showPlayerPage = true },
+            coverDrag = playerCoverDrag,
             onDismiss = { showPlayerPage = false },
             enableSwipeToDismiss = !isPlayerDrawerOpen
         ) {
-            val context = LocalContext.current
-            PlayerPage(
-                viewModel = viewModel,
-                playerState = viewModel.playerState,
-                lyricState = viewModel.lyricState,
-                currentPlaylist = viewModel.currentPlaylist,
-                isCurrentTrackLiked = viewModel.isCurrentTrackLiked,
-                isFMMode = viewModel.isFMMode,
-                isIntelligenceMode = viewModel.isIntelligenceMode,
-                isVipAccount = viewModel.userVipType > 0,
-                onBackClick = { showPlayerPage = false },
-                onTogglePlayPause = { viewModel.togglePlayPause() },
-                onPrevious = {
-                    when {
-                        viewModel.isFMMode -> viewModel.fmPlayPrevious()
-                        viewModel.isIntelligenceMode -> viewModel.intelligencePlayPrevious()
-                        else -> viewModel.playPrevious()
-                    }
-                },
-                onNext = {
-                    when {
-                        viewModel.isFMMode -> viewModel.fmPlayNext()
-                        viewModel.isIntelligenceMode -> viewModel.intelligencePlayNext()
-                        else -> viewModel.playNext()
-                    }
-                },
-                onSeekTo = { position -> viewModel.seekTo(position) },
-                onDownload = { viewModel.downloadCurrentTrack() },
-                onDownloadCover = { viewModel.downloadCover(viewModel.playerState.currentTrack) },
-
-
-                onShare = {
-                    val track = viewModel.playerState.currentTrack
-                    if (track != null) {
-                        val shareText = track.shareText()
-                        val sendIntent = Intent().apply {
-                            action = Intent.ACTION_SEND
-                            putExtra(Intent.EXTRA_TEXT, shareText)
-                            type = "text/plain"
+            androidx.compose.runtime.CompositionLocalProvider(
+                com.hypermusic.miuix.ui.components.LocalCoverTransitionScope provides this@SharedTransitionLayout,
+                com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope provides this,
+                com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners,
+                com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
+            ) {
+                val context = LocalContext.current
+                PlayerPage(
+                    viewModel = viewModel,
+                    playerState = viewModel.playerState,
+                    lyricState = viewModel.lyricState,
+                    currentPlaylist = viewModel.currentPlaylist,
+                    isCurrentTrackLiked = viewModel.isCurrentTrackLiked,
+                    isFMMode = viewModel.isFMMode,
+                    isIntelligenceMode = viewModel.isIntelligenceMode,
+                    isVipAccount = viewModel.userVipType > 0,
+                    onBackClick = { showPlayerPage = false },
+                    onTogglePlayPause = { viewModel.togglePlayPause() },
+                    onPrevious = {
+                        when {
+                            viewModel.isFMMode -> viewModel.fmPlayPrevious()
+                            viewModel.isIntelligenceMode -> viewModel.intelligencePlayPrevious()
+                            else -> viewModel.playPrevious()
                         }
-                        val shareIntent = Intent.createChooser(sendIntent, null)
-                        context.startActivity(shareIntent)
-                    }
-                },
-                onPlayTrack = { track -> viewModel.playTrack(track) },
-                onLoadLyrics = { viewModel.loadLyrics() },
-                onNavigateToSoundEffects = {
-                    returnToPlayerFromSound = true
-                    showPlayerPage = false
-                    navigateTo(Screen.SoundEffects)
-                },
-                onOpenSystemUI = {
-                    when (com.hypermusic.miuix.ui.util.MediaOutputLauncher.open(context)) {
-                        com.hypermusic.miuix.ui.util.MediaOutputLauncher.Result.BLUETOOTH_SETTINGS ->
-                            android.widget.Toast.makeText(context, "系统未提供音频输出切换器，已打开蓝牙设置", android.widget.Toast.LENGTH_SHORT).show()
-                        com.hypermusic.miuix.ui.util.MediaOutputLauncher.Result.UNAVAILABLE ->
-                            android.widget.Toast.makeText(context, "此设备未提供可用的音频输出切换器", android.widget.Toast.LENGTH_SHORT).show()
-                        else -> Unit
-                    }
-                },
-                onLikeTrack = {
-                    viewModel.likeCurrentTrack { isLiked ->
-                        val message = if (isLiked) "已收藏" else "已取消收藏"
-                        android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                },
-                onDrawerStateChanged = { isOpen -> isPlayerDrawerOpen = isOpen },
-                onNavigateToVocalSeparation = {
-                    returnToPlayerFromVocalSeparation = true
-                    showPlayerPage = false
-                    navigateTo(Screen.VocalSeparation)
-                },
-                onNavigateToArtist = { artistId ->
-                    showPlayerPage = false
-                    val prefix = when (viewModel.playerState.currentTrack?.source) {
-                        "qqmusic" -> "qqartist_"; "bodian" -> "bodianartist_"; "kugou" -> "kugouartist_"; "qishui" -> "qishuiartist_"; else -> ""
-                    }
-                    val id = if (prefix.isNotEmpty() && !artistId.startsWith(prefix)) prefix + artistId.removePrefix("neartist_") else artistId
-                    navigateTo(Screen.Artist(id))
-                },
-                onNavigateToAlbum = { albumId ->
-                    showPlayerPage = false
-                    navigateTo(Screen.Album(albumId, viewModel.playerState.currentTrack?.source == "qqmusic"))
-                },
-                onNavigateToComment = { songId, songTitle ->
-                    showPlayerPage = false
-                    navigateTo(Screen.Comment(songId, songTitle))
-                },
-                playMode = viewModel.playMode,
-                onSwitchPlayMode = { viewModel.switchPlayMode() }
-            )
+                    },
+                    onNext = {
+                        when {
+                            viewModel.isFMMode -> viewModel.fmPlayNext()
+                            viewModel.isIntelligenceMode -> viewModel.intelligencePlayNext()
+                            else -> viewModel.playNext()
+                        }
+                    },
+                    onSeekTo = { position -> viewModel.seekTo(position) },
+                    onDownload = { viewModel.downloadCurrentTrack() },
+                    onDownloadCover = { viewModel.downloadCover(viewModel.playerState.currentTrack) },
+
+
+                    onShare = {
+                        val track = viewModel.playerState.currentTrack
+                        if (track != null) {
+                            val shareText = track.shareText()
+                            val sendIntent = Intent().apply {
+                                action = Intent.ACTION_SEND
+                                putExtra(Intent.EXTRA_TEXT, shareText)
+                                type = "text/plain"
+                            }
+                            val shareIntent = Intent.createChooser(sendIntent, null)
+                            context.startActivity(shareIntent)
+                        }
+                    },
+                    onPlayTrack = { track -> viewModel.playTrack(track) },
+                    onLoadLyrics = { viewModel.loadLyrics() },
+                    onNavigateToSoundEffects = {
+                        returnToPlayerFromSound = true
+                        showPlayerPage = false
+                        navigateTo(Screen.SoundEffects)
+                    },
+                    onOpenSystemUI = {
+                        when (com.hypermusic.miuix.ui.util.MediaOutputLauncher.open(context)) {
+                            com.hypermusic.miuix.ui.util.MediaOutputLauncher.Result.BLUETOOTH_SETTINGS ->
+                                android.widget.Toast.makeText(context, "系统未提供音频输出切换器，已打开蓝牙设置", android.widget.Toast.LENGTH_SHORT).show()
+                            com.hypermusic.miuix.ui.util.MediaOutputLauncher.Result.UNAVAILABLE ->
+                                android.widget.Toast.makeText(context, "此设备未提供可用的音频输出切换器", android.widget.Toast.LENGTH_SHORT).show()
+                            else -> Unit
+                        }
+                    },
+                    onLikeTrack = {
+                        viewModel.likeCurrentTrack { isLiked ->
+                            val message = if (isLiked) "已收藏" else "已取消收藏"
+                            android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDrawerStateChanged = { isOpen -> isPlayerDrawerOpen = isOpen },
+                    onNavigateToVocalSeparation = {
+                        returnToPlayerFromVocalSeparation = true
+                        showPlayerPage = false
+                        navigateTo(Screen.VocalSeparation)
+                    },
+                    onNavigateToArtist = { artistId ->
+                        showPlayerPage = false
+                        val prefix = when (viewModel.playerState.currentTrack?.source) {
+                            "qqmusic" -> "qqartist_"; "bodian" -> "bodianartist_"; "kugou" -> "kugouartist_"; "qishui" -> "qishuiartist_"; else -> ""
+                        }
+                        val id = if (prefix.isNotEmpty() && !artistId.startsWith(prefix)) prefix + artistId.removePrefix("neartist_") else artistId
+                        navigateTo(Screen.Artist(id))
+                    },
+                    onNavigateToAlbum = { albumId ->
+                        showPlayerPage = false
+                        navigateTo(Screen.Album(albumId, viewModel.playerState.currentTrack?.source == "qqmusic"))
+                    },
+                    onNavigateToComment = { songId, songTitle ->
+                        showPlayerPage = false
+                        navigateTo(Screen.Comment(songId, songTitle))
+                    },
+                    playMode = viewModel.playMode,
+                    onSwitchPlayMode = { viewModel.switchPlayMode() }
+                )
+            }
         }
+        com.hypermusic.miuix.ui.pages.PlayerCoverDragOverlay(playerCoverDrag)
         com.hypermusic.miuix.ui.pages.DownloadSheet()
     }
 }

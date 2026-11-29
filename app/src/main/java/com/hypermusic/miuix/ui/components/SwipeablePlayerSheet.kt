@@ -1,8 +1,14 @@
 package com.hypermusic.miuix.ui.components
 
-import com.hypermusic.miuix.ui.navigation.BackHandler
-import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.AnimatedVisibilityScope
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -10,110 +16,109 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.layout.onGloballyPositioned
+import com.hypermusic.miuix.ui.navigation.BackHandler
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlin.math.roundToInt
 
-/**
- * 可滑动的播放器底部弹出层
- * 支持上滑打开、下滑关闭，完全跟手
- */
 @Composable
-fun SwipeablePlayerSheet(
+internal fun SwipeablePlayerSheet(
     isVisible: Boolean,
-    onShow: () -> Unit,
     onDismiss: () -> Unit,
+    coverDrag: PlayerCoverDragState,
     enableSwipeToDismiss: Boolean = true,
     modifier: Modifier = Modifier,
-    content: @Composable () -> Unit
+    content: @Composable AnimatedVisibilityScope.() -> Unit,
 ) {
-    val density = LocalDensity.current
     val scope = rememberCoroutineScope()
-    val configuration = LocalConfiguration.current
-    val screenHeight = with(density) { configuration.screenHeightDp.dp.toPx() }
-    // 初始值为屏幕高度，避免组件显示在屏幕中间
-    val offsetY = remember { Animatable(screenHeight) }
-    var lastScreenHeight by remember { mutableFloatStateOf(screenHeight) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var draggedClosed by remember { mutableStateOf(false) }
+    val dismiss by rememberUpdatedState(onDismiss)
+    val visibility = remember { MutableTransitionState(false) }
+    val opening = coverDrag.isOpening
+    visibility.targetState = isVisible || opening
 
-    // 处理系统返回手势 - 优先级高于其他BackHandler
-    BackHandler(enabled = isVisible) {
-        scope.launch {
-            offsetY.animateTo(screenHeight, tween(300))
-            onDismiss()
+    BackHandler(enabled = isVisible) { dismiss() }
+
+    LaunchedEffect(isVisible, opening, visibility.isIdle) {
+        if (!isVisible && !opening && visibility.isIdle) {
+            dragOffset = 0f
+            draggedClosed = false
+            coverDrag.finish()
         }
     }
 
-    // 监听可见性与屏幕高度变化，执行动画
-    LaunchedEffect(isVisible, screenHeight) {
-        val heightChanged = screenHeight != lastScreenHeight
-        lastScreenHeight = screenHeight
-        if (isVisible) {
-            if (heightChanged) {
-                // 横竖屏切换：直接贴住顶部，避免停留在旧屏幕高度处
-                offsetY.snapTo(0f)
-            } else {
-                // 从屏幕下方滑入
-                offsetY.snapTo(screenHeight)
-                offsetY.animateTo(0f, tween(300))
-            }
-        } else {
-            if (heightChanged) {
-                // 隐藏状态下尺寸变化：移动到新的屏幕底部，避免残留在可视区域
-                offsetY.snapTo(screenHeight)
-            } else {
-                // 滑出到屏幕下方
-                offsetY.animateTo(screenHeight, tween(300))
-            }
-        }
-    }
-
-    // 仅在可见或关闭动画进行中时加入布局树
-    if (isVisible || offsetY.value < lastScreenHeight) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    translationY = offsetY.value
-                }
-                .pointerInput(isVisible, enableSwipeToDismiss) {
-                    if (isVisible && enableSwipeToDismiss) {
-                        detectVerticalDragGestures(
-                            onDragEnd = {
-                                scope.launch {
-                                    if (offsetY.value > screenHeight * 0.15f) {
-                                        // 滑动超过15%，关闭
-                                        offsetY.animateTo(screenHeight, tween(300))
-                                        onDismiss()
-                                    } else {
-                                        // 滑动不足15%，弹回
-                                        offsetY.animateTo(0f, tween(300))
-                                    }
-                                }
-                            },
-                            onDragCancel = {
-                                scope.launch {
-                                    offsetY.animateTo(0f, tween(300))
-                                }
-                            },
-                            onVerticalDrag = { change, dragAmount ->
-                                change.consume()
-                                scope.launch {
-                                    val newOffset = (offsetY.value + dragAmount).coerceIn(0f, screenHeight)
-                                    offsetY.snapTo(newOffset)
-                                }
+    AnimatedVisibility(
+        visibleState = visibility,
+        enter = if (opening) EnterTransition.None else slideInVertically(tween(PlayerSheetAnimationMillis)) { it },
+        exit = if (draggedClosed || coverDrag.openingRolledBack) ExitTransition.None else slideOutVertically(tween(PlayerSheetAnimationMillis)) { height ->
+            (height - dragOffset).roundToInt().coerceAtLeast(0)
+        },
+    ) {
+        val visibilityScope = this
+        val dragModifier = if (isVisible && !opening && enableSwipeToDismiss) {
+            Modifier.pointerInput(coverDrag) {
+                var settleJob: Job? = null
+                fun settle(closing: Boolean) {
+                    val height = size.height
+                    settleJob?.cancel()
+                    if (closing && coverDrag.session == null) {
+                        dismiss()
+                    } else {
+                        settleJob = scope.launch {
+                            val target = if (closing) height.toFloat() else 0f
+                            animate(dragOffset, target, animationSpec = tween(PlayerSheetAnimationMillis)) { value, _ ->
+                                dragOffset = value
+                                coverDrag.update(value, height)
                             }
-                        )
+                            if (closing) {
+                                draggedClosed = true
+                                dismiss()
+                            } else {
+                                coverDrag.finish()
+                            }
+                        }
                     }
                 }
-        ) {
-            content()
+
+                detectVerticalDragGestures(
+                    onDragStart = { settleJob?.cancel() },
+                    onDragEnd = { settle(closing = dragOffset > size.height * 0.15f) },
+                    onDragCancel = { settle(closing = false) },
+                    onVerticalDrag = { change, dragAmount ->
+                        change.consume()
+                        if (dragOffset == 0f && dragAmount > 0f && visibility.isIdle) coverDrag.start()
+                        dragOffset = (dragOffset + dragAmount).coerceIn(0f, size.height.toFloat())
+                        coverDrag.update(dragOffset, size.height)
+                    },
+                )
+            }
+        } else Modifier
+
+        // Keep the gesture coordinates stationary while the player content follows the finger.
+        Box(modifier.fillMaxSize().then(dragModifier).onGloballyPositioned {
+            coverDrag.sheetCoordinates = it
+            coverDrag.locateOpeningCover()
+        }) {
+            Box(Modifier.fillMaxSize().graphicsLayer {
+                translationY = if (coverDrag.isOpening || coverDrag.openingRolledBack) {
+                    size.height * (1f - coverDrag.progress)
+                } else dragOffset
+            }.onGloballyPositioned {
+                coverDrag.sheetContentCoordinates = it
+                coverDrag.locateOpeningCover()
+            }) {
+                content(visibilityScope)
+            }
         }
     }
 }

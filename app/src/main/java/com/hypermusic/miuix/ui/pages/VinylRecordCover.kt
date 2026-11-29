@@ -4,7 +4,6 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.Box
@@ -24,7 +23,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -34,7 +32,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
@@ -47,7 +44,8 @@ import kotlin.math.abs
 
 @Composable
 internal fun VinylRecordCover(bitmap: ImageBitmap?, title: String?, maxDiscSize: Dp, rotation: Float, isPlaying: Boolean,
-    trackKey: String?, imageReady: Boolean, swipeSongs: Boolean, onPrevious: () -> Unit, onNext: () -> Unit, onShowLyrics: (() -> Unit)?) {
+    trackKey: String?, imageReady: Boolean, swipeSongs: Boolean, onPrevious: () -> Unit, onNext: () -> Unit,
+    onShowLyrics: (() -> Unit)?, sharedCoverKey: String?, thumbnailUrl: String?) {
     val armAngle = animateFloatAsState(if (isPlaying) 12f else -16f, tween(500), label = "vinyl_arm")
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
@@ -129,9 +127,10 @@ internal fun VinylRecordCover(bitmap: ImageBitmap?, title: String?, maxDiscSize:
                 }
             }
             Box(Modifier.offset(y = reserved).size(discSize), contentAlignment = Alignment.Center) {
-                val imageModifier = Modifier.size(discSize * .68f).clip(CircleShape).graphicsLayer { rotationZ = rotation }
-                if (bitmap != null) Image(bitmap, title, imageModifier, contentScale = ContentScale.Crop)
-                else Image(com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter(), title, imageModifier, contentScale = ContentScale.Crop)
+                PlayerCoverArtwork(
+                    bitmap, thumbnailUrl, title, Modifier.size(discSize * .68f), rotation,
+                    sharedCoverKey, CircleShape.topStart,
+                )
             }
             }
             Canvas(Modifier.fillMaxSize()) {

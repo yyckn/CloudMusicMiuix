@@ -1,5 +1,6 @@
 package com.hypermusic.miuix.ui.components
 
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
 import androidx.compose.foundation.background
@@ -20,10 +21,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.CornerSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -33,7 +37,10 @@ import androidx.compose.ui.draw.dropShadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -64,6 +71,8 @@ import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.icon.extended.Pause
 import top.yukonga.miuix.kmp.icon.extended.Play
 import kotlin.math.abs
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 
 @Composable
 fun PlayerBar(
@@ -87,6 +96,7 @@ fun PlayerBar(
     floatingBottomMargin: Dp = 12.dp,
     compact: Boolean = false,
     enableSwipeUp: Boolean = true,
+    allowInteractiveSwipeUp: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val track = playerState.currentTrack
@@ -96,6 +106,9 @@ fun PlayerBar(
     val currentSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
     val verticalSwipeEnabled by rememberUpdatedState(enableSwipeUp)
+    val interactiveSwipeEnabled by rememberUpdatedState(allowInteractiveSwipeUp)
+    val gestureScope = rememberCoroutineScope()
+    var gestureCoordinates by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val navBarBottomPadding = if (!hasBottomBar) {
         WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
     } else {
@@ -110,6 +123,8 @@ fun PlayerBar(
     val surfaceShape = RoundedCornerShape((measuredHeight / 2) * floatingFraction)
     val coverSize = lerp(48.dp, 44.dp, floatingFraction)
     val coverCorner = lerp(8.dp, 10.dp, floatingFraction)
+    val coverVisible = LocalMiniPlayerCoverVisible.current
+    val coverDrag = LocalPlayerCoverDrag.current
     val liquidContainerColor = MiuixTheme.colorScheme.surfaceContainer.copy(liquidAlpha)
     // With Gaussian blur disabled, both the bar and its navigation-inset filler are opaque.
     val translucentBarColor = MiuixTheme.colorScheme.surfaceVariant.copy(
@@ -183,21 +198,49 @@ fun PlayerBar(
                     )
                     .then(
                         if (track != null) {
-                            Modifier.pointerInput(Unit) {
+                            Modifier.onPlaced { gestureCoordinates = it }.pointerInput(coverDrag) {
                                 var totalX = 0f
                                 var totalY = 0f
                                 var triggered = false
+                                var opening = false
+                                var lastMovement = 0L
+                                var fingerStartY = 0f
+                                var fingerTravel = 0f
+                                var openingDrag = PlayerOpeningDrag(0f)
+                                val velocity = VelocityTracker()
                                 val threshold = 30.dp.toPx()
+                                val flingThreshold = 800.dp.toPx()
+                                fun settleOpening(expand: Boolean) {
+                                    if (!opening) return
+                                    opening = false
+                                    gestureScope.launch(start = CoroutineStart.UNDISPATCHED) {
+                                        coverDrag?.settleOpening(expand) { currentSwipeUp() }
+                                    }
+                                }
                                 detectDragGestures(
-                                    onDragStart = {
+                                    orientationLock = null,
+                                    onDragStart = { down, _, _ ->
                                         totalX = 0f
                                         totalY = 0f
                                         triggered = false
+                                        opening = false
+                                        lastMovement = 0L
+                                        fingerStartY = down.position.y
+                                        fingerTravel = 0f
+                                        openingDrag = PlayerOpeningDrag(coverDrag?.distanceFromBottom(gestureCoordinates, down.position) ?: 0f)
+                                        velocity.resetTracking()
                                     },
                                     onDrag = { change, dragAmount ->
                                         totalX += dragAmount.x
                                         totalY += dragAmount.y
+                                        fingerTravel = fingerStartY - change.position.y
+                                        velocity.addPosition(change.uptimeMillis, change.position)
+                                        lastMovement = change.uptimeMillis
                                         change.consume()
+                                        if (opening && coverDrag != null) {
+                                            coverDrag.update(openingDrag.sheetTravel(fingerTravel), coverDrag.viewportHeight)
+                                            return@detectDragGestures
+                                        }
                                         if (!triggered) {
                                             if (abs(totalX) > abs(totalY)) {
                                                 if (totalX < -threshold) {
@@ -208,7 +251,13 @@ fun PlayerBar(
                                                     currentSwipeRight()
                                                 }
                                             } else if (verticalSwipeEnabled) {
-                                                if (totalY < -threshold) {
+                                                if (totalY < 0f && interactiveSwipeEnabled && coverDrag != null) {
+                                                    opening = coverDrag.beginOpening()
+                                                    if (opening) {
+                                                        triggered = true
+                                                        coverDrag.update(openingDrag.sheetTravel(fingerTravel), coverDrag.viewportHeight)
+                                                    }
+                                                } else if (totalY < -threshold) {
                                                     triggered = true
                                                     currentSwipeUp()
                                                 } else if (totalY > threshold) {
@@ -219,15 +268,15 @@ fun PlayerBar(
                                         }
                                     },
                                     onDragEnd = {
-                                        totalX = 0f
-                                        totalY = 0f
-                                        triggered = false
+                                        if (opening && coverDrag != null) {
+                                            val upwardVelocity = if (SystemClock.uptimeMillis() - lastMovement < 100L) {
+                                                -velocity.calculateVelocity().y
+                                            } else 0f
+                                            val fingerProgress = fingerTravel / coverDrag.viewportHeight.coerceAtLeast(1)
+                                            settleOpening(shouldExpandPlayer(fingerProgress, upwardVelocity, flingThreshold))
+                                        }
                                     },
-                                    onDragCancel = {
-                                        totalX = 0f
-                                        totalY = 0f
-                                        triggered = false
-                                    }
+                                    onDragCancel = { settleOpening(expand = false) }
                                 )
                             }
                         } else {
@@ -273,10 +322,12 @@ fun PlayerBar(
                             imageLoader = ImageCaches.get(LocalContext.current, ImageCaches.Kind.THUMBNAIL),
                             model = track?.imgUrl,
                             contentDescription = track?.title,
-                            modifier = Modifier
-                                .size(coverSize)
-                                .clip(RoundedCornerShape(coverCorner)),
-                            contentScale = ContentScale.Crop
+                            modifier = Modifier.size(coverSize).sharedPlayerCover(
+                                key = if (coverVisible != null) playerCoverKey(track) else null,
+                                corner = CornerSize(coverCorner),
+                                visible = coverVisible,
+                            ),
+                            contentScale = ContentScale.Crop,
                         )
 
                         if (!compactContent) {

@@ -110,6 +110,10 @@ import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import coil.imageLoader
 import coil.request.ImageRequest
+import androidx.compose.animation.EnterExitState
+import com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope
+import com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag
+import com.hypermusic.miuix.ui.components.playerCoverKey
 import coil.request.SuccessResult
 import com.hypermusic.miuix.data.model.Track
 import com.hypermusic.miuix.ui.components.TrackMoreActions
@@ -258,6 +262,7 @@ fun PlayerPage(
     var coverBitmap by remember { mutableStateOf<ImageBitmap?>(null) }
     var coverBitmapKey by remember { mutableStateOf<String?>(null) }
     val trackCoverKey = track?.let { "${it.source}:${it.id}:${it.imgUrl}" }
+    val sharedCoverKey = playerCoverKey(track)
     LaunchedEffect(trackCoverKey) {
         val loadingKey = trackCoverKey
         val url = track?.imgUrl?.let { cover ->
@@ -394,12 +399,16 @@ fun PlayerPage(
     val useRoundCover = ThemeSettings.useRoundCover
     val coverRotationIndex = if (vinylLayout) 1 else ThemeSettings.coverRotationIndex
     val isPlaying = playerState.isPlaying
+    val sheetTransition = LocalCoverVisibilityScope.current?.transition
+    val coverDrag = LocalPlayerCoverDrag.current
+    val coverIsSettled = coverDrag?.session == null && coverDrag?.isOpening != true && (sheetTransition == null ||
+        (sheetTransition.currentState == EnterExitState.Visible && sheetTransition.targetState == EnterExitState.Visible))
     
     val rotation = remember { Animatable(0f) }
-    LaunchedEffect(useRoundCover, vinylLayout, coverRotationIndex, isPlaying) {
+    LaunchedEffect(useRoundCover, vinylLayout, coverRotationIndex, isPlaying, coverIsSettled) {
         if ((!useRoundCover && !vinylLayout) || coverRotationIndex == 0) {
             rotation.snapTo(0f)
-        } else if (coverRotationIndex == 2 || (coverRotationIndex == 1 && isPlaying)) {
+        } else if (coverIsSettled && (coverRotationIndex == 2 || (coverRotationIndex == 1 && isPlaying))) {
             while (true) {
                 val remainingMillis = ((360f - rotation.value) / 360f * 8000f).toInt().coerceAtLeast(1)
                 rotation.animateTo(360f, tween(durationMillis = remainingMillis, easing = LinearEasing))
@@ -952,7 +961,7 @@ fun PlayerPage(
                                 if (largeScreenCoverStyle == 3) {
                                     VinylRecordCover(coverBitmap.takeIf { coverBitmapKey == trackCoverKey }, track?.title, constrainedCoverSize, coverRotation, isPlaying,
                                         trackCoverKey, coverBitmapKey == trackCoverKey, true, onPreviousSafe, onNextSafe,
-                                        onShowLyrics = null)
+                                        onShowLyrics = null, sharedCoverKey = sharedCoverKey, thumbnailUrl = track?.imgUrl)
                                 } else Card(
                                     modifier = Modifier
                                         .size(constrainedCoverSize)
@@ -965,20 +974,15 @@ fun PlayerPage(
                                     pressFeedbackType = PressFeedbackType.Tilt,
                                     onClick = {}
                                 ) {
-                                    Box(modifier = Modifier.fillMaxSize()) {
-                                        // 静态封面
-                                        CoverImage(
-                                            bitmap = coverBitmap,
-                                            contentDescription = track?.title,
-                                            modifier = Modifier
-                                                .fillMaxSize()
-                                                .clip(coverShape)
-                                                .graphicsLayer {
-                                                    rotationZ = coverRotation
-                                                },
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    }
+                                    PlayerCoverArtwork(
+                                        bitmap = coverBitmap.takeIf { coverBitmapKey == trackCoverKey },
+                                        thumbnailUrl = track?.imgUrl,
+                                        title = track?.title,
+                                        modifier = Modifier.fillMaxSize(),
+                                        rotation = coverRotation,
+                                        sharedCoverKey = sharedCoverKey,
+                                        corner = coverShape.topStart,
+                                    )
                                 }
                             }
                         }
@@ -1494,10 +1498,12 @@ fun PlayerPage(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         val constrainedCoverSize = minOf(imageSize, maxWidth, maxHeight).coerceAtLeast(0.dp)
+                                        val visibleCoverKey = sharedCoverKey.takeIf { pagerState.currentPage == 0 }
                                         if (coverStyleIndex == 3) {
                                             VinylRecordCover(coverBitmap.takeIf { coverBitmapKey == trackCoverKey }, track?.title, constrainedCoverSize, coverRotation, isPlaying,
                                                 trackCoverKey, coverBitmapKey == trackCoverKey, vinylSwipeSongs, onPreviousSafe, onNextSafe,
-                                                onShowLyrics = { coroutineScope.launch { pagerState.animateScrollToPage(1) } })
+                                                onShowLyrics = { coroutineScope.launch { pagerState.animateScrollToPage(1) } },
+                                                sharedCoverKey = visibleCoverKey, thumbnailUrl = track?.imgUrl)
                                         } else Card(
                                             modifier = Modifier
                                                 .size(constrainedCoverSize)
@@ -1510,20 +1516,15 @@ fun PlayerPage(
                                             pressFeedbackType = PressFeedbackType.Tilt,
                                             onClick = {}
                                         ) {
-                                            Box(modifier = Modifier.fillMaxSize()) {
-                                                // 静态封面
-                                                CoverImage(
-                                                    bitmap = coverBitmap,
-                                                    contentDescription = track?.title,
-                                                    modifier = Modifier
-                                                        .fillMaxSize()
-                                                        .clip(coverShape)
-                                                        .graphicsLayer {
-                                                            rotationZ = coverRotation
-                                                        },
-                                                    contentScale = ContentScale.Crop
-                                                )
-                                            }
+                                            PlayerCoverArtwork(
+                                                bitmap = coverBitmap.takeIf { coverBitmapKey == trackCoverKey },
+                                                thumbnailUrl = track?.imgUrl,
+                                                title = track?.title,
+                                                modifier = Modifier.fillMaxSize(),
+                                                rotation = coverRotation,
+                                                sharedCoverKey = visibleCoverKey,
+                                                corner = coverShape.topStart,
+                                            )
                                         }
                                     }
                                 }

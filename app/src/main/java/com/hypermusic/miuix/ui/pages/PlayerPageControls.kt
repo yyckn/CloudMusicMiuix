@@ -9,6 +9,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -18,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CornerSize
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -33,13 +36,20 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.lerp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalContext
+import com.hypermusic.miuix.data.cache.ImageCaches
+import com.hypermusic.miuix.ui.components.AsyncImage
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextStyle
@@ -47,6 +57,7 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -57,6 +68,9 @@ import com.hypermusic.miuix.data.audio.separation.VocalSeparationMix
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationModel
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationStatus
 import com.hypermusic.miuix.data.model.Track
+import com.hypermusic.miuix.ui.components.PlayerCoverDragState
+import com.hypermusic.miuix.ui.components.PlayerDragArtwork
+import com.hypermusic.miuix.ui.components.sharedPlayerCover
 import com.hypermusic.miuix.ui.theme.rememberPlayerDark
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
@@ -488,6 +502,66 @@ internal fun CoverImage(
             modifier = modifier,
             contentScale = contentScale
         )
+    }
+}
+
+@Composable
+internal fun PlayerCoverArtwork(
+    bitmap: ImageBitmap?,
+    thumbnailUrl: String?,
+    title: String?,
+    modifier: Modifier,
+    rotation: Float,
+    sharedCoverKey: String?,
+    corner: CornerSize,
+) {
+    val artwork = PlayerDragArtwork(bitmap, thumbnailUrl, title, rotation)
+    CoverArtworkImage(artwork, modifier.sharedPlayerCover(sharedCoverKey, corner, artwork = artwork)) { rotation }
+}
+
+@Composable
+internal fun PlayerCoverDragOverlay(state: PlayerCoverDragState) {
+    Box(Modifier.fillMaxSize().onGloballyPositioned { state.overlayCoordinates = it }) {
+        val session = state.session ?: return@Box
+        val angle = (session.artwork.rotation + 180f) % 360f - 180f
+        CoverArtworkImage(
+            artwork = session.artwork.copy(title = null),
+            modifier = Modifier.layout { measurable, constraints ->
+                val bounds = lerp(session.from, session.to, state.progress)
+                val placeable = measurable.measure(
+                    Constraints.fixed(bounds.width.roundToInt(), bounds.height.roundToInt())
+                )
+                layout(constraints.maxWidth, constraints.maxHeight) {
+                    placeable.place(bounds.left.roundToInt(), bounds.top.roundToInt())
+                }
+            }.graphicsLayer {
+                val bounds = lerp(session.from, session.to, state.progress)
+                shape = RoundedCornerShape(session.corners.radiusAt(bounds, this).toDp())
+                clip = true
+            },
+        ) { angle * if (session.opening) state.progress else 1f - state.progress }
+    }
+}
+
+@Composable
+private fun CoverArtworkImage(
+    artwork: PlayerDragArtwork,
+    modifier: Modifier,
+    rotation: () -> Float,
+) {
+    Box(modifier) {
+        val artworkModifier = Modifier.fillMaxSize().graphicsLayer { rotationZ = rotation() }
+        if (artwork.bitmap != null || artwork.thumbnailUrl.isNullOrBlank()) {
+            CoverImage(artwork.bitmap, artwork.title, artworkModifier)
+        } else {
+            AsyncImage(
+                model = artwork.thumbnailUrl,
+                contentDescription = artwork.title,
+                modifier = artworkModifier,
+                imageLoader = ImageCaches.get(LocalContext.current, ImageCaches.Kind.THUMBNAIL),
+                contentScale = ContentScale.Crop,
+            )
+        }
     }
 }
 

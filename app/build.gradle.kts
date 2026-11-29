@@ -11,8 +11,8 @@ android {
         applicationId = "com.hypermusic.miuix"
         minSdk = 33
         targetSdk = 36
-        versionCode = 73
-        versionName = "2.2.0-dev2"
+        versionCode = 74
+        versionName = "2.2.0-dev3"
 
         ndk {
             abiFilters += "arm64-v8a"
