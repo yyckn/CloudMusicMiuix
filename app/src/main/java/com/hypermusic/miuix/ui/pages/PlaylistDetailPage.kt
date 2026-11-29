@@ -615,10 +615,10 @@ private fun PlaylistHeader(
             favoriteCollected = favoritePlaylistCollected, favoriteEnabled = !favoritePlaylistInProgress, onFavorite = onFavoritePlaylist,
             onPlay = onPlayAllClick, onShuffle = onShuffleClick) { coverModifier ->
             Image(painter = cover, contentDescription = title,
-                modifier = coverModifier.clip(RoundedCornerShape(12.dp)).then(
+                modifier = coverModifier.then(
                     if (isTopChart) Modifier.pressable(interactionSource = remember { MutableInteractionSource() }, indication = TiltFeedback())
                     else Modifier
-                ).sharedCover(sharedCoverKey),
+                ).sharedCover(sharedCoverKey, 12.dp),
                 contentScale = ContentScale.Crop)
         }
     }

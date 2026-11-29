@@ -45,7 +45,7 @@ fun UpdateHistoryPage(
         topBar = {
             BlurredBar(backdrop = blurBackdrop) {
                 SmallTopAppBar(
-                    title = "历史版本",
+                    title = "更新日志",
                     color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
                     scrollBehavior = scrollBehavior,
                     defaultWindowInsetsPadding = false,

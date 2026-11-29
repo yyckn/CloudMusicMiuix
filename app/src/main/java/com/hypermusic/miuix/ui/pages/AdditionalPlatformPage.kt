@@ -7,10 +7,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
@@ -204,8 +202,10 @@ internal fun AdditionalPlatformPage(platform: MusicPlatform, tab: Int, onLogin: 
                                     AsyncImage(imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(context, com.hypermusic.miuix.data.cache.ImageCaches.Kind.THUMBNAIL),
                                         model = item.cover, contentDescription = null, contentScale = ContentScale.Crop,
                                         modifier = Modifier.size(56.dp)
-                                            .sharedCover(if (item.album) item.id.substringAfterLast(':').toLongOrNull()?.let { albumCoverKey(it, false) } else playlistCoverKey(item.id))
-                                            .clip(RoundedCornerShape(8.dp)))
+                                            .sharedCover(
+                                                key = if (item.album) item.id.substringAfterLast(':').toLongOrNull()?.let { albumCoverKey(it, false) } else playlistCoverKey(item.id),
+                                                radius = 8.dp,
+                                            ))
                                     Spacer(Modifier.width(12.dp))
                                 })
                         }

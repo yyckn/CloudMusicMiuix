@@ -39,6 +39,7 @@ import com.hypermusic.miuix.viewmodel.LyricState
 import com.hypermusic.miuix.data.model.Track
 import com.hypermusic.miuix.ui.FeedBottomPads
 import com.hypermusic.miuix.ui.components.BlurredBar
+import com.hypermusic.miuix.ui.components.DevelopmentVersionWarning
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
 import top.yukonga.miuix.kmp.basic.Card
@@ -72,6 +73,7 @@ fun DeveloperOptionsPage(
     var showProcessedLyrics by remember { mutableStateOf(false) }
     var showHardwareInfo by remember { mutableStateOf(false) }
     var showCrashLogs by remember { mutableStateOf(false) }
+    var showDevelopmentWarning by remember { mutableStateOf(false) }
     val rawText = buildString {
         if (lyricState.rawDebugText.isNotBlank()) {
             append("【实际歌词来源】\n").append(lyricState.source ?: "未知")
@@ -132,6 +134,11 @@ fun DeveloperOptionsPage(
                 Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
                     ArrowPreference(title = "OOBE", summary = "重新打开首次设置", onClick = onOpenOobe)
                     ArrowPreference(title = "闪退日志", summary = "查看、复制或分享异常退出记录", onClick = { showCrashLogs = true })
+                    ArrowPreference(
+                        title = "开发版本提示弹窗",
+                        summary = "预览启动时的开发版本提示",
+                        onClick = { showDevelopmentWarning = true }
+                    )
                 }
             }
             item { SmallTitle("设备") }
@@ -167,6 +174,9 @@ fun DeveloperOptionsPage(
 
         HardwareInfoSheet(showHardwareInfo) { showHardwareInfo = false }
         com.hypermusic.miuix.ui.components.CrashLogSheet(showCrashLogs) { showCrashLogs = false }
+        if (showDevelopmentWarning) {
+            DevelopmentVersionWarning { showDevelopmentWarning = false }
+        }
         OverlayBottomSheet(
             show = showRawLyrics,
             title = if (showProcessedLyrics) "最终处理歌词" else "歌词原数据",

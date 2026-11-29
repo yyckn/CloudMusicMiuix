@@ -261,8 +261,7 @@ internal fun UserPlaylistCard(
                 contentDescription = playlist.title,
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .sharedCover(playlistCoverKey(playlist.id)),
+                    .sharedCover(playlistCoverKey(playlist.id), 8.dp),
                 contentScale = ContentScale.Crop,
                 error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
             )
@@ -314,8 +313,7 @@ internal fun UserAlbumCard(
                 contentDescription = album.name,
                 modifier = Modifier
                     .size(56.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .sharedCover(albumCoverKey(album.id, isQq)),
+                    .sharedCover(albumCoverKey(album.id, isQq), 8.dp),
                 contentScale = ContentScale.Crop,
                 error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
             )

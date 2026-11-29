@@ -1071,8 +1071,7 @@ private fun AlbumItem(
                     contentDescription = album.name,
                     modifier = Modifier
                         .size(48.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .sharedCover(albumCoverKey(album.id, isQq)),
+                        .sharedCover(albumCoverKey(album.id, isQq), 8.dp),
                     contentScale = ContentScale.Crop,
                     error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
                 )

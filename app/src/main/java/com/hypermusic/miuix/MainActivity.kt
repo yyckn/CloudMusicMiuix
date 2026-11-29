@@ -158,6 +158,8 @@ import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
+import com.hypermusic.miuix.ui.components.DevelopmentVersionWarning
+import com.hypermusic.miuix.ui.components.shouldShowDevelopmentWarning
 
 class MainActivity : ComponentActivity() {
     private var pendingDailyShortcut by mutableIntStateOf(0)
@@ -215,7 +217,12 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        val warningPreferences = getSharedPreferences("development_version_warning", MODE_PRIVATE)
+        val currentVersion = BuildConfig.VERSION_NAME
         setContent {
+            var showDevelopmentWarning by remember {
+                mutableStateOf(shouldShowDevelopmentWarning(currentVersion, warningPreferences.getString("accepted_version", null)))
+            }
             CloudMusicMiuixTheme {
                 Scaffold { _ ->
                 val backProgress by animateFloatAsState(com.hypermusic.miuix.ui.navigation.PredictiveBackVisual.progress, animationSpec = spring(dampingRatio = 0.9f, stiffness = 900f), label = "predictiveBack")
@@ -229,9 +236,9 @@ class MainActivity : ComponentActivity() {
                     com.hypermusic.miuix.ui.pages.OnboardingPage()
                 } else {
                     val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
-                    MainScreen(windowSizeClass, pendingDailyShortcut,
+                    MainScreen(windowSizeClass, if (showDevelopmentWarning) 0 else pendingDailyShortcut,
                         onDailyShortcutConsumed = { pendingDailyShortcut = 0 },
-                        sharedSong = pendingSharedSong,
+                        sharedSong = if (showDevelopmentWarning) null else pendingSharedSong,
                         onSharedSongConsumed = { pendingSharedSong = null },
                         platformBeforeOobe = platformBeforeOobe,
                         onOobePlatformReconciled = { platformBeforeOobe = null },
@@ -240,7 +247,14 @@ class MainActivity : ComponentActivity() {
                             com.hypermusic.miuix.ui.theme.OnboardingSettings.restart()
                         })
                 }
-                com.hypermusic.miuix.ui.scan.CredentialImportHost()
+                if (showDevelopmentWarning) {
+                    DevelopmentVersionWarning {
+                        warningPreferences.edit().putString("accepted_version", currentVersion).apply()
+                        showDevelopmentWarning = false
+                    }
+                } else {
+                    com.hypermusic.miuix.ui.scan.CredentialImportHost()
+                }
                 }
                 }
             }
@@ -463,6 +477,7 @@ fun MainScreen(
     }
 
     SharedTransitionLayout {
+    val coverCorners = remember { com.hypermusic.miuix.ui.components.CoverCorners() }
     Box(modifier = Modifier
         .fillMaxSize()
         .clickable(enabled = false) {} // 确保点击事件正确传递
@@ -482,7 +497,8 @@ fun MainScreen(
         ) { screen ->
             androidx.compose.runtime.CompositionLocalProvider(
                 com.hypermusic.miuix.ui.components.LocalCoverTransitionScope provides this@SharedTransitionLayout,
-                com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope provides this
+                com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope provides this,
+                com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners
             ) {
             when (screen) {
                 is Screen.Main -> {
@@ -889,7 +905,7 @@ fun MainScreen(
                                             }
                                             val collapsedPlayerX = collapsedGroupX + navWidth
                                             val containerHeight by animateDpAsState(
-                                                targetValue = if (!hasPlayingTrack) navHeight else if (floatingBarAttached) collapsedHeight else expandedHeight,
+                                                targetValue = if (floatingBarAttached) collapsedHeight else expandedHeight,
                                                 animationSpec = tween(durationMillis = 280),
                                                 label = "bottomBarHeight"
                                             )
@@ -911,12 +927,12 @@ fun MainScreen(
                                                 label = "playerY"
                                             )
                                             val navX by animateDpAsState(
-                                                targetValue = if (hasPlayingTrack && floatingBarAttached) collapsedGroupX else alignedNavX,
+                                                targetValue = if (floatingBarAttached) collapsedGroupX else alignedNavX,
                                                 animationSpec = tween(durationMillis = 280),
                                                 label = "navX"
                                             )
                                             val navY by animateDpAsState(
-                                                targetValue = if (!hasPlayingTrack) 0.dp else if (floatingBarAttached) {
+                                                targetValue = if (floatingBarAttached) {
                                                     maxOf(0.dp, (collapsedHeight - navHeight) / 2f)
                                                 } else playerHeight + 12.dp,
                                                 animationSpec = tween(durationMillis = 280),
@@ -1691,7 +1707,6 @@ fun MainScreen(
                     onOpenSourceClick = {
                         // TODO: 实现开放源代码许可页面
                     },
-                    viewModel = viewModel,
                     onViewHistory = { navigateTo(Screen.UpdateHistory) },
                     onDeveloperOptionsClick = { navigateTo(Screen.DeveloperOptions) }
                 )

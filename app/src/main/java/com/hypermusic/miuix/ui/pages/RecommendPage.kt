@@ -33,7 +33,6 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -433,8 +432,7 @@ internal fun TabletCoverCard(
                 contentDescription = title,
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .sharedCover(sharedCoverKey),
+                    .sharedCover(sharedCoverKey, 8.dp),
                 contentScale = ContentScale.Crop,
                 error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
             )
@@ -488,7 +486,7 @@ internal fun CoverCard(
             AsyncImage(
                 imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current, com.hypermusic.miuix.data.cache.ImageCaches.Kind.THUMBNAIL),
                 model = coverUrl, contentDescription = title,
-                modifier = Modifier.fillMaxSize(imageScale.coerceIn(.1f, 1f)).clip(RoundedCornerShape(12.dp)).sharedCover(sharedCoverKey),
+                modifier = Modifier.fillMaxSize(imageScale.coerceIn(.1f, 1f)).sharedCover(sharedCoverKey, 12.dp),
                 contentScale = if (imageScale < 1f) ContentScale.Fit else ContentScale.Crop, error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
             )
             }

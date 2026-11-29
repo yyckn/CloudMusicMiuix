@@ -1,12 +1,10 @@
 package com.hypermusic.miuix.ui.components
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -27,7 +25,7 @@ internal fun LocalMusicCard(onClick: () -> Unit) {
             AsyncImage(model = latest?.let { OfflineLibrary.cover(it) ?: it.track.imgUrl }, contentDescription = "本地音乐封面",
                 imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current,
                     com.hypermusic.miuix.data.cache.ImageCaches.Kind.THUMBNAIL),
-                modifier = Modifier.size(56.dp).clip(RoundedCornerShape(8.dp)).sharedCover(playlistCoverKey("local_downloads")),
+                modifier = Modifier.size(56.dp).sharedCover(playlistCoverKey("local_downloads"), 8.dp),
                 contentScale = ContentScale.Crop)
             Spacer(Modifier.width(16.dp))
             Column {

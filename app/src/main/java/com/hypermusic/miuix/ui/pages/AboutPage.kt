@@ -56,7 +56,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import com.hypermusic.miuix.data.model.VersionHistory
 import com.hypermusic.miuix.R
 import com.hypermusic.miuix.ui.components.BlurredBar
 import com.hypermusic.miuix.ui.components.rememberBlurBackdrop
@@ -64,7 +63,6 @@ import com.hypermusic.miuix.ui.effects.BgEffectBackground
 import com.hypermusic.miuix.ui.effects.ColorBlendToken
 import com.hypermusic.miuix.ui.theme.LocalEnableBlur
 import com.hypermusic.miuix.ui.theme.isInDarkTheme
-import com.hypermusic.miuix.viewmodel.MusicPlayerViewModel
 import kotlinx.coroutines.flow.onEach
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
@@ -92,7 +90,6 @@ import androidx.compose.ui.graphics.BlendMode as ComposeBlendMode
 fun AboutPage(
     onBackClick: () -> Unit,
     onOpenSourceClick: () -> Unit,
-    viewModel: MusicPlayerViewModel,
     onViewHistory: () -> Unit = {},
     onDeveloperOptionsClick: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -155,8 +152,6 @@ fun AboutPage(
             else Modifier
         ) {
             AboutContent(
-                viewModel = viewModel,
-                onCurrentLogClick = { viewModel.openUpdateLog(VersionHistory.current) },
                 onViewHistory = onViewHistory,
                 onDeveloperOptionsClick = onDeveloperOptionsClick,
                 innerPadding = innerPadding,
@@ -166,15 +161,11 @@ fun AboutPage(
                 onLogoHeightChanged = { logoHeightPx = it },
             )
         }
-
-        UpdateLogSheet(viewModel = viewModel)
     }
 }
 
 @Composable
 private fun AboutContent(
-    viewModel: MusicPlayerViewModel,
-    onCurrentLogClick: () -> Unit,
     onViewHistory: () -> Unit,
     onDeveloperOptionsClick: () -> Unit,
     innerPadding: PaddingValues,
@@ -473,12 +464,14 @@ private fun AboutContent(
                         ),
                     ) {
                         ArrowPreference(
-                            title = "查看当前版本更新日志",
-                            onClick = onCurrentLogClick
+                            title = "更新日志",
+                            onClick = onViewHistory
                         )
                         ArrowPreference(
-                            title = "查看历史版本更新日志",
-                            onClick = onViewHistory
+                            title = "项目地址",
+                            onClick = {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/yyckn/CloudMusicMiuix")))
+                            }
                         )
                     }
 

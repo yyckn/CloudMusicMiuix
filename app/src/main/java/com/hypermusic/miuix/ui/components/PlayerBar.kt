@@ -35,14 +35,14 @@ import androidx.compose.ui.graphics.shadow.Shadow
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
-import com.hypermusic.miuix.ui.components.AsyncImage
+import com.hypermusic.miuix.data.cache.ImageCaches
 import com.hypermusic.miuix.viewmodel.PlayerState
 import com.hypermusic.miuix.ui.effects.liquid.lens
 import com.hypermusic.miuix.ui.effects.liquid.vibrancy
@@ -89,169 +89,161 @@ fun PlayerBar(
     enableSwipeUp: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val track = playerState.currentTrack
+    val compactContent = compact && track != null
     val currentSwipeLeft by rememberUpdatedState(onSwipeLeft)
     val currentSwipeRight by rememberUpdatedState(onSwipeRight)
     val currentSwipeUp by rememberUpdatedState(onSwipeUp)
     val currentSwipeDown by rememberUpdatedState(onSwipeDown)
     val verticalSwipeEnabled by rememberUpdatedState(enableSwipeUp)
-    if (playerState.currentTrack != null) {
-        val navBarBottomPadding = if (!hasBottomBar) {
-            WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
-        } else {
-            0.dp
-        }
+    val navBarBottomPadding = if (!hasBottomBar) {
+        WindowInsets.navigationBars.only(WindowInsetsSides.Bottom).asPaddingValues().calculateBottomPadding()
+    } else {
+        0.dp
+    }
 
-        val floatingFraction = floatingProgress.coerceIn(0f, 1f)
-        var barHeightPx by remember { mutableIntStateOf(0) }
-        val density = LocalDensity.current
-        // 未测量前按悬浮样式的最终高度估算，避免首帧圆角为 0
-        val measuredHeight = if (barHeightPx > 0) with(density) { barHeightPx.toDp() } else 66.dp
-        val surfaceShape = RoundedCornerShape((measuredHeight / 2) * floatingFraction)
-        val coverSize = lerp(48.dp, 44.dp, floatingFraction)
-        val coverCorner = lerp(8.dp, 10.dp, floatingFraction)
-        val liquidContainerColor = MiuixTheme.colorScheme.surfaceContainer.copy(liquidAlpha)
-        // With Gaussian blur disabled, both the bar and its navigation-inset filler are opaque.
-        val translucentBarColor = MiuixTheme.colorScheme.surfaceVariant.copy(
-            alpha = if (LocalEnableBlur.current) 0.72f else 1f
+    val floatingFraction = floatingProgress.coerceIn(0f, 1f)
+    var barHeightPx by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    // 未测量前按悬浮样式的最终高度估算，避免首帧圆角为 0
+    val measuredHeight = if (barHeightPx > 0) with(density) { barHeightPx.toDp() } else 66.dp
+    val surfaceShape = RoundedCornerShape((measuredHeight / 2) * floatingFraction)
+    val coverSize = lerp(48.dp, 44.dp, floatingFraction)
+    val coverCorner = lerp(8.dp, 10.dp, floatingFraction)
+    val liquidContainerColor = MiuixTheme.colorScheme.surfaceContainer.copy(liquidAlpha)
+    // With Gaussian blur disabled, both the bar and its navigation-inset filler are opaque.
+    val translucentBarColor = MiuixTheme.colorScheme.surfaceVariant.copy(
+        alpha = if (LocalEnableBlur.current) 0.72f else 1f
+    )
+    val liquidModifier = if (liquidBackdrop != null) {
+        val liquidHighlight = rememberFloatingGlassHighlight()
+        Modifier.drawBackdrop(
+            backdrop = liquidBackdrop,
+            shape = { surfaceShape },
+            effects = {
+                padding = maxOf(padding, 40.dp.toPx())
+                vibrancy()
+                blur(4.dp.toPx(), 4.dp.toPx())
+                lens(
+                    refractionHeight = 24.dp.toPx(),
+                    refractionAmount = 24.dp.toPx(),
+                )
+            },
+            highlight = { liquidHighlight.value.copy(alpha = 0.75f) },
+            onDrawSurface = { drawRect(liquidContainerColor) },
         )
-        val liquidModifier = if (liquidBackdrop != null) {
-            val liquidHighlight = rememberFloatingGlassHighlight()
-            Modifier.drawBackdrop(
-                backdrop = liquidBackdrop,
-                shape = { surfaceShape },
-                effects = {
-                    padding = maxOf(padding, 40.dp.toPx())
-                    vibrancy()
-                    blur(4.dp.toPx(), 4.dp.toPx())
-                    lens(
-                        refractionHeight = 24.dp.toPx(),
-                        refractionAmount = 24.dp.toPx(),
-                    )
-                },
-                highlight = { liquidHighlight.value.copy(alpha = 0.75f) },
-                onDrawSurface = { drawRect(liquidContainerColor) },
-            )
-        } else {
-            Modifier
-        }
-        val blurModifier = if (blurBackdrop != null) {
-            Modifier.continuousBottomBlur(
-                backdrop = blurBackdrop,
-                shape = surfaceShape,
-                tint = translucentBarColor,
-            )
-        } else {
-            Modifier
-        }
-        val liquidShadowModifier = if (liquidBackdrop != null) {
-            Modifier.dropShadow(
-                shape = surfaceShape,
-                shadow = Shadow(
-                    radius = 10.dp,
-                    color = Color.Black,
-                    alpha = if (isInDarkTheme()) 0.2f else 0.1f,
-                ),
-            )
-        } else {
-            Modifier
-        }
-        val backgroundModifier = if (liquidBackdrop != null) {
-            liquidShadowModifier.then(liquidModifier)
-        } else {
-            blurModifier
-        }
+    } else {
+        Modifier
+    }
+    val blurModifier = if (blurBackdrop != null) {
+        Modifier.continuousBottomBlur(
+            backdrop = blurBackdrop,
+            shape = surfaceShape,
+            tint = translucentBarColor,
+        )
+    } else {
+        Modifier
+    }
+    val liquidShadowModifier = if (liquidBackdrop != null) {
+        Modifier.dropShadow(
+            shape = surfaceShape,
+            shadow = Shadow(
+                radius = 10.dp,
+                color = Color.Black,
+                alpha = if (isInDarkTheme()) 0.2f else 0.1f,
+            ),
+        )
+    } else {
+        Modifier
+    }
+    val backgroundModifier = if (liquidBackdrop != null) {
+        liquidShadowModifier.then(liquidModifier)
+    } else {
+        blurModifier
+    }
 
-        Column(
-            modifier = modifier.fillMaxWidth()
-        ) {
-            with(sharedTransitionScope) {
-                Surface(
-                    onClick = { onPlayerBarClick() },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = 12.dp * floatingFraction,
-                            end = 12.dp * floatingFraction,
-                            bottom = floatingBottomMargin * floatingFraction
-                        )
-                        .onSizeChanged { barHeightPx = it.height }
-                        .sharedElement(
-                            sharedContentState = rememberSharedContentState(key = "player_bar"),
-                            animatedVisibilityScope = animatedVisibilityScope
-                        )
-                        .then(
-                                Modifier.pointerInput(Unit) {
-                                    var totalX = 0f
-                                    var totalY = 0f
-                                    var triggered = false
-                                    val threshold = 30.dp.toPx()
-                                    detectDragGestures(
-                                        onDragStart = {
-                                            totalX = 0f
-                                            totalY = 0f
-                                            triggered = false
-                                        },
-                                        onDrag = { change, dragAmount ->
-                                            totalX += dragAmount.x
-                                            totalY += dragAmount.y
-                                            change.consume()
-                                            if (!triggered) {
-                                                if (abs(totalX) > abs(totalY)) {
-                                                    if (totalX < -threshold) {
-                                                        triggered = true
-                                                        currentSwipeLeft()
-                                                    } else if (totalX > threshold) {
-                                                        triggered = true
-                                                        currentSwipeRight()
-                                                    }
-                                                } else if (verticalSwipeEnabled) {
-                                                    if (totalY < -threshold) {
-                                                        triggered = true
-                                                        currentSwipeUp()
-                                                    } else if (totalY > threshold) {
-                                                        triggered = true
-                                                        currentSwipeDown()
-                                                    }
+    Column(
+        modifier = modifier.fillMaxWidth()
+    ) {
+        with(sharedTransitionScope) {
+            Surface(
+                onClick = { onPlayerBarClick() },
+                enabled = track != null,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(
+                        start = 12.dp * floatingFraction,
+                        end = 12.dp * floatingFraction,
+                        bottom = floatingBottomMargin * floatingFraction
+                    )
+                    .onSizeChanged { barHeightPx = it.height }
+                    .sharedElement(
+                        sharedContentState = rememberSharedContentState(key = "player_bar"),
+                        animatedVisibilityScope = animatedVisibilityScope
+                    )
+                    .then(
+                        if (track != null) {
+                            Modifier.pointerInput(Unit) {
+                                var totalX = 0f
+                                var totalY = 0f
+                                var triggered = false
+                                val threshold = 30.dp.toPx()
+                                detectDragGestures(
+                                    onDragStart = {
+                                        totalX = 0f
+                                        totalY = 0f
+                                        triggered = false
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        totalX += dragAmount.x
+                                        totalY += dragAmount.y
+                                        change.consume()
+                                        if (!triggered) {
+                                            if (abs(totalX) > abs(totalY)) {
+                                                if (totalX < -threshold) {
+                                                    triggered = true
+                                                    currentSwipeLeft()
+                                                } else if (totalX > threshold) {
+                                                    triggered = true
+                                                    currentSwipeRight()
+                                                }
+                                            } else if (verticalSwipeEnabled) {
+                                                if (totalY < -threshold) {
+                                                    triggered = true
+                                                    currentSwipeUp()
+                                                } else if (totalY > threshold) {
+                                                    triggered = true
+                                                    currentSwipeDown()
                                                 }
                                             }
-                                        },
-                                        onDragEnd = {
-                                            totalX = 0f
-                                            totalY = 0f
-                                            triggered = false
-                                        },
-                                        onDragCancel = {
-                                            totalX = 0f
-                                            totalY = 0f
-                                            triggered = false
                                         }
-                                    )
-                                }
-                        )
-                        .then(backgroundModifier),
-                    shape = surfaceShape,
-                    color = if (liquidBackdrop != null || blurBackdrop != null) {
-                        Color.Transparent
-                    } else {
-                        translucentBarColor
-                    }
-                ) {
-                    Column {
-                        if (compact) {
-                            Box(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 10.dp)
-                            ) {
-                                AsyncImage(imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current, com.hypermusic.miuix.data.cache.ImageCaches.Kind.THUMBNAIL), model = playerState.currentTrack?.imgUrl,
-                                    contentDescription = playerState.currentTrack?.title,
-                                    modifier = Modifier
-                                        .size(coverSize)
-                                        .clip(RoundedCornerShape(coverCorner)),
-                                    contentScale = ContentScale.Crop,
-                                    error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
+                                    },
+                                    onDragEnd = {
+                                        totalX = 0f
+                                        totalY = 0f
+                                        triggered = false
+                                    },
+                                    onDragCancel = {
+                                        totalX = 0f
+                                        totalY = 0f
+                                        triggered = false
+                                    }
                                 )
                             }
                         } else {
-                        // 顶部进度条
+                            Modifier
+                        }
+                    )
+                    .then(backgroundModifier),
+                shape = surfaceShape,
+                color = if (liquidBackdrop != null || blurBackdrop != null) {
+                    Color.Transparent
+                } else {
+                    translucentBarColor
+                }
+            ) {
+                Column {
+                    if (!compactContent && track != null) {
                         val progress = if (playerState.duration > 0) {
                             playerState.currentPosition.toFloat() / playerState.duration.toFloat()
                         } else {
@@ -268,23 +260,26 @@ fun PlayerBar(
                                 backgroundColor = MiuixTheme.colorScheme.surfaceVariant
                             ),
                         )
+                    }
 
-                        Row(
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = if (compactContent) 10.dp else 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        // 封面图片
+                        AsyncImage(
+                            imageLoader = ImageCaches.get(LocalContext.current, ImageCaches.Kind.THUMBNAIL),
+                            model = track?.imgUrl,
+                            contentDescription = track?.title,
                             modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // 封面图片
-                            AsyncImage(imageLoader = com.hypermusic.miuix.data.cache.ImageCaches.get(androidx.compose.ui.platform.LocalContext.current, com.hypermusic.miuix.data.cache.ImageCaches.Kind.THUMBNAIL), model = playerState.currentTrack?.imgUrl,
-                                contentDescription = playerState.currentTrack?.title,
-                                modifier = Modifier
-                                    .size(coverSize)
-                                    .clip(RoundedCornerShape(coverCorner)),
-                                contentScale = ContentScale.Crop,
-                                error = com.hypermusic.miuix.ui.components.rememberMusicImageFallbackPainter()
-                            )
+                                .size(coverSize)
+                                .clip(RoundedCornerShape(coverCorner)),
+                            contentScale = ContentScale.Crop
+                        )
 
+                        if (!compactContent) {
                             Spacer(modifier = Modifier.width(12.dp))
 
                             // 歌曲信息
@@ -292,20 +287,24 @@ fun PlayerBar(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Text(
-                                    text = playerState.currentTrack?.title ?: "",
+                                    text = track?.title ?: "HyperMusic",
                                     style = MiuixTheme.textStyles.main,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
-                                Text(
-                                    text = playerState.currentTrack?.artist ?: "",
-                                    fontSize = 12.sp,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
+                                if (track != null) {
+                                    Text(
+                                        text = track.artist,
+                                        fontSize = 12.sp,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
                             }
+                        }
 
+                        if (!compactContent && track != null) {
                             Spacer(modifier = Modifier.width(8.dp))
 
                             // 播放/暂停按钮
@@ -348,21 +347,20 @@ fun PlayerBar(
                                 }
                             }
                         }
-                        }
                     }
                 }
             }
+        }
 
-            // Keep the inset outside the shared element, but use the same full-resolution
-            // Gaussian sampling and tint as the moving player surface above it.
-            if (!isFloatingStyle && navBarBottomPadding > 0.dp) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(navBarBottomPadding)
-                        .then(if (blurBackdrop != null) blurModifier else Modifier.background(translucentBarColor))
-                )
-            }
+        // Keep the inset outside the shared element, but use the same full-resolution
+        // Gaussian sampling and tint as the moving player surface above it.
+        if (!isFloatingStyle && navBarBottomPadding > 0.dp) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(navBarBottomPadding)
+                    .then(if (blurBackdrop != null) blurModifier else Modifier.background(translucentBarColor))
+            )
         }
     }
 }

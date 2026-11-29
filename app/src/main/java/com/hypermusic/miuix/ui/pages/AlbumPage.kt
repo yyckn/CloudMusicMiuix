@@ -34,7 +34,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -44,7 +43,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -617,7 +615,7 @@ private fun AlbumHeader(
         onFavorite = onFavorite, onPlay = onPlayAllClick, onShuffle = onShuffleClick) { coverModifier ->
         Image(painter = cover,
             contentDescription = albumInfo?.name,
-            modifier = coverModifier.clip(RoundedCornerShape(12.dp)).sharedCover(sharedCoverKey),
+            modifier = coverModifier.sharedCover(sharedCoverKey, 12.dp),
             contentScale = ContentScale.Crop)
     }
 
