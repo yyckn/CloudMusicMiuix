@@ -568,6 +568,7 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
             sourceUrl = url,
             cacheKey = separationCacheKey(track, url),
             headers = headers,
+            playbackTrackKey = "${track.source}:${track.id}",
         )
     }
 

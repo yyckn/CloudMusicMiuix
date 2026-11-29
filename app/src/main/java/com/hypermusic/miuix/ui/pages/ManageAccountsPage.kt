@@ -78,6 +78,7 @@ fun ManageAccountsPage(
     val scrollBehavior = MiuixScrollBehavior()
     val context = LocalContext.current
     val platform = PlatformManager.current
+    val showUserId = platform != MusicPlatform.QISHUI
     val extraStore = remember(platform) {
         if (platform in setOf(MusicPlatform.BODIAN, MusicPlatform.KUGOU, MusicPlatform.QISHUI)) AdditionalAccounts(context, platform) else null
     }
@@ -113,7 +114,7 @@ fun ManageAccountsPage(
 
     
     // 构建账号显示列表
-    val accountOptions = accountOptionLabels(accounts)
+    val accountOptions = accountOptionLabels(accounts, showUserId)
 
     BackHandler {
         onBackClick()
@@ -154,7 +155,8 @@ fun ManageAccountsPage(
             }
             
             // 账号列表
-            accounts.forEach { account ->
+            accounts.forEachIndexed { index, account ->
+                val name = if (showUserId) account.nickname else accountOptions[index]
                 item {
                     Card(
                         modifier = Modifier
@@ -170,7 +172,7 @@ fun ManageAccountsPage(
                         ) {
                             AsyncImage(
                                 model = account.avatarUrl,
-                                contentDescription = account.nickname,
+                                contentDescription = name,
                                 modifier = Modifier
                                     .size(48.dp)
                                     .clip(RoundedCornerShape(24.dp)),
@@ -184,19 +186,21 @@ fun ManageAccountsPage(
                                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = account.nickname,
+                                        text = name,
                                         fontSize = 16.sp,
                                         fontWeight = FontWeight.Medium,
                                         color = MiuixTheme.colorScheme.onSurface
                                     )
                                     account.loginLabel?.let { com.hypermusic.miuix.ui.components.AccountLoginTag(it) }
                                 }
-                                Spacer(modifier = Modifier.height(4.dp))
-                                Text(
-                                    text = "ID: ${account.userId}",
-                                    fontSize = 14.sp,
-                                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f)
-                                )
+                                if (showUserId) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        text = "ID: ${account.userId}",
+                                        fontSize = 14.sp,
+                                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f)
+                                    )
+                                }
                             }
                         }
                     }

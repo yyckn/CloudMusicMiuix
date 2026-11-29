@@ -55,13 +55,13 @@ internal object SearchEntityParser {
                 SearchCategory.ARTIST -> o.value("singerMID", "singermid", "mid")
                 else -> ""
             }
-            val title = when (category) {
+            val title = QqSearchText.parse(when (category) {
                 SearchCategory.PLAYLIST -> o.value("dissname", "diss_name", "title", "name")
                 SearchCategory.ALBUM -> o.value("albumName", "albumname", "name", "title")
                 SearchCategory.ARTIST -> o.value("singerName", "singername", "name", "title")
                 else -> ""
-            }.replace(Regex("</?em>", RegexOption.IGNORE_CASE), "")
-            if (id.isBlank() || title.isBlank()) return@mapNotNull null
+            })
+            if (id.isBlank() || title.text.isBlank()) return@mapNotNull null
             val mid = o.value("albumMID", "albummid", "mid")
             val image = o.value("imgurl", "picurl", "cover", "singerPic", "singerpic", "logo").ifBlank {
                 when (category) {
@@ -71,11 +71,16 @@ internal object SearchEntityParser {
                 }
             }.replace("http://", "https://")
             val singer = o.getAsJsonArray("singer_list")?.firstOrNull()?.takeIf { it.isJsonObject }?.asJsonObject?.value("name").orEmpty()
-            SearchEntity(id, title, image, o.value("creator_name", "creatorName", "singerName", "singername", "author", "nickname")
-                .ifBlank { o.obj("creator")?.value("name", "nickname").orEmpty() }.ifBlank { singer },
+            val creator = QqSearchText.parse(o.value("creator_name", "creatorName", "singerName", "singername", "author", "nickname")
+                .ifBlank { o.obj("creator")?.value("name", "nickname").orEmpty() }.ifBlank { singer })
+            SearchEntity(id, title.text, image, creator.text,
                 o.number("song_count", "song_count_num", "songnum", "songNum", "song_num", "song_count_show"),
                 o.number("listen_num", "listennum", "listenNum", "play_count"),
-                o.number("album_count", "album_num", "albumNum"), dateString(o.value("publicTime", "publish_date", "aDate", "publish_time")))
+                o.number("album_count", "album_num", "albumNum"),
+                dateString(o.value("publicTime", "publish_date", "aDate", "publish_time")),
+                titleMatches = title.matches,
+                creatorMatches = creator.matches,
+            )
         }
     }
 }

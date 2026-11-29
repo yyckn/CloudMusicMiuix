@@ -6,6 +6,7 @@ import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.hypermusic.miuix.data.model.Track
 import com.hypermusic.miuix.data.model.TrackPlatformData
+import com.hypermusic.miuix.data.model.QqSearchHighlights
 import com.hypermusic.miuix.data.model.RecommendPlaylist
 import com.hypermusic.miuix.data.model.Playlist
 import com.hypermusic.miuix.data.model.PlaylistDetail
@@ -212,15 +213,33 @@ object QqMusicApi {
             }
             val candidate = Credential(id, key, encrypted,
                 data.text("loginType").ifBlank { data.text("login_type") }.toIntOrNull() ?: if (key.startsWith("W_X")) 1 else 2)
-            val validation = request("music.UserInfo.userInfoServer", "GetLoginUserInfo", JsonObject(), candidate)
-            check(validation.text("code").let { it.isBlank() || it == "0" }) { "QQ音乐登录凭据已失效" }
-            val info = request("music.UnifiedHomepage.UnifiedHomepageSrv", "GetHomepageHeader", JsonObject().apply {
-                addProperty("uin", encrypted); addProperty("IsQueryTabDetail", 1)
-            }, candidate)
-            val base = info.getAsJsonObject("Info")?.getAsJsonObject("BaseInfo") ?: error("QQ音乐未返回账号资料，请检查登录凭据")
-            val name = base.text("Name").ifBlank { id }
-            withContext(Dispatchers.Main) { saveAccount(candidate, name, base.text("Avatar").ifBlank { base.text("HeadUrl") }, replace, enableMulti) }
-            name
+            val validationModule = "music.UserInfo.userInfoServer"
+            val validationMethod = "GetLoginUserInfo"
+            validateQqCredential(
+                request = { request(validationModule, validationMethod, JsonObject(), candidate) },
+                requestWithSession = {
+                    val context = requireNotNull(appContext) { "QQ音乐未初始化" }
+                    val device = QqQrDevice.load(context)
+                    device.requestQimei(client)
+                    device.refreshSession(client)
+                    device.save(context)
+                    device.musicu(client, validationModule, validationMethod, emptyMap(),
+                        mapOf("qq" to candidate.musicId, "authst" to candidate.musicKey, "tmeLoginType" to candidate.loginType))
+                },
+            )
+            val base = runCatching {
+                request("music.UnifiedHomepage.UnifiedHomepageSrv", "GetHomepageHeader", JsonObject().apply {
+                    addProperty("uin", encrypted)
+                    addProperty("IsQueryTabDetail", 1)
+                }, candidate).getAsJsonObject("Info")?.getAsJsonObject("BaseInfo")
+            }.getOrNull()
+            withContext(Dispatchers.Main) {
+                val previous = accounts.find { it.credential.musicId == id }
+                val name = base?.text("Name").orEmpty().ifBlank { previous?.name ?: id }
+                val avatar = base?.text("Avatar").orEmpty().ifBlank { base?.text("HeadUrl").orEmpty() }
+                saveAccount(candidate, name, avatar, replace, enableMulti)
+                name
+            }
         }
     }
 
@@ -514,7 +533,9 @@ object QqMusicApi {
 
     suspend fun searchSongs(keyword: String): Result<List<Track>> = searchBody(keyword, 0).mapCatching { result ->
         val songs = result.getAsJsonObject("song")?.getAsJsonArray("list") ?: error("QQ音乐搜索结果格式异常")
-        songs.mapNotNull { it.takeIf { value -> value.isJsonObject }?.asJsonObject?.toTrack() }
+        songs.mapNotNull {
+            it.takeIf { value -> value.isJsonObject }?.asJsonObject?.toTrack(highlightSearchMatches = true)
+        }
     }
 
     suspend fun searchEntities(keyword: String, category: com.hypermusic.miuix.data.model.SearchCategory): Result<List<com.hypermusic.miuix.data.model.SearchEntity>> {
@@ -524,20 +545,41 @@ object QqMusicApi {
 
     private fun JsonObject.text(key: String): String = get(key)?.takeUnless { it.isJsonNull }?.asString.orEmpty()
 
-    internal fun JsonObject.toTrack(): Track? {
+    internal fun JsonObject.toTrack(highlightSearchMatches: Boolean = false): Track? {
         val mid = text("mid")
         if (mid.isBlank()) return null
         val album = getAsJsonObject("album")
         val singers = getAsJsonArray("singer")?.mapNotNull { it.takeIf { v -> v.isJsonObject }?.asJsonObject }.orEmpty()
         val albumMid = album?.text("mid").orEmpty()
-        return Track(id = mid, title = text("title").ifBlank { text("name") },
-            artist = singers.joinToString(" / ") { it.text("name") },
-            artistId = singers.firstOrNull()?.text("mid")?.let { "qqartist_$it" }.orEmpty(), album = album?.text("name").orEmpty(),
+        val rawTitle = text("title").ifBlank { text("name") }
+        val rawArtistNames = singers.map { it.text("name") }
+        val rawAlbum = album?.text("name").orEmpty()
+        val title = if (highlightSearchMatches) QqSearchText.parse(rawTitle) else QqSearchText(rawTitle)
+        val artistNames = rawArtistNames.map { if (highlightSearchMatches) QqSearchText.parse(it) else QqSearchText(it) }
+        val albumName = if (highlightSearchMatches) QqSearchText.parse(rawAlbum) else QqSearchText(rawAlbum)
+        val artist = artistNames.joinToString(" / ") { it.text }
+        val highlights = if (highlightSearchMatches) {
+            val subtitleMatches = buildList {
+                var offset = 0
+                for (name in artistNames) {
+                    addAll(name.matches.map { (it.first + offset)..(it.last + offset) })
+                    offset += name.text.length + " / ".length
+                }
+                val albumOffset = artist.length + " - ".length
+                addAll(albumName.matches.map { (it.first + albumOffset)..(it.last + albumOffset) })
+            }
+            if (title.matches.isEmpty() && subtitleMatches.isEmpty()) null
+            else QqSearchHighlights(title.matches, subtitleMatches)
+        } else null
+        return Track(id = mid, title = title.text,
+            artist = artist,
+            artistId = singers.firstOrNull()?.text("mid")?.let { "qqartist_$it" }.orEmpty(), album = albumName.text,
             albumId = album?.text("id").orEmpty(), source = "qqmusic", sourceUrl = "https://y.qq.com/n/ryqq/songDetail/$mid",
             imgUrl = if (albumMid.isBlank()) "" else "https://y.gtimg.cn/music/photo_new/T002R1500x1500M000$albumMid.jpg",
             duration = (text("interval").toLongOrNull() ?: 0L) * 1000,
             isVip = getAsJsonObject("pay")?.let { it.text("pay_month") == "1" && it.text("pay_play") == "1" } == true,
-            artistNames = singers.map { it.text("name") }, artistIds = singers.map { "qqartist_${it.text("mid")}" },
+            artistNames = artistNames.map { it.text }, artistIds = singers.map { "qqartist_${it.text("mid")}" },
+            qqSearchHighlights = highlights,
             platformData = TrackPlatformData(
                 qqMediaMid = getAsJsonObject("file")?.text("media_mid").orEmpty(),
                 qqSongId = text("id").toLongOrNull() ?: 0L
@@ -564,7 +606,11 @@ object QqMusicApi {
         }
         val result = root.getAsJsonObject("request") ?: error("QQ音乐响应缺失")
         val code = result.get("code")?.asInt
-        check(code == 0) { if (code == 2001) "QQ音乐请求过于频繁，请稍后再试" else "QQ音乐请求失败 ($code)" }
+        if (code == null) error("QQ音乐响应缺少请求状态")
+        if (code != 0) throw QqMusicCgiException(
+            code,
+            if (code == 2001) "QQ音乐请求过于频繁，请稍后再试" else "QQ音乐请求失败 ($code)",
+        )
         return result.getAsJsonObject("data") ?: error("QQ音乐响应数据缺失")
     }
 

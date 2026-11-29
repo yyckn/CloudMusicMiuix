@@ -3,6 +3,7 @@ package com.hypermusic.miuix.ui.pages
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.MutatePriority
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -19,8 +20,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.ClickableText
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +36,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
@@ -43,8 +47,10 @@ import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.isSpecified
 import com.hypermusic.miuix.R
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationEngine
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationMix
@@ -52,6 +58,7 @@ import com.hypermusic.miuix.data.audio.separation.VocalSeparationModel
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationStatus
 import com.hypermusic.miuix.data.model.Track
 import com.hypermusic.miuix.ui.theme.rememberPlayerDark
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.roundToInt
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Icon
@@ -60,8 +67,13 @@ import top.yukonga.miuix.kmp.basic.LinearProgressIndicator
 import top.yukonga.miuix.kmp.basic.Slider
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.basic.TooltipAnchorPosition
+import top.yukonga.miuix.kmp.basic.TooltipBox
+import top.yukonga.miuix.kmp.basic.TooltipState
+import top.yukonga.miuix.kmp.basic.rememberTooltipState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
+import top.yukonga.miuix.kmp.icon.extended.ChevronForward
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Favorites
 import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
@@ -69,16 +81,53 @@ import top.yukonga.miuix.kmp.icon.extended.Merge
 import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Notes
 import top.yukonga.miuix.kmp.icon.extended.NotesFill
+import top.yukonga.miuix.kmp.icon.extended.Pause
+import top.yukonga.miuix.kmp.icon.extended.Play
 import top.yukonga.miuix.kmp.icon.extended.Playlist
 import top.yukonga.miuix.kmp.icon.extended.Replace
+import top.yukonga.miuix.kmp.icon.extended.ScreenMirroring
 import top.yukonga.miuix.kmp.icon.extended.Share
 import top.yukonga.miuix.kmp.icon.extended.Sort
+import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
-internal fun PlayerVocalSeparationControl() {
+internal fun PlayerVocalSeparationControl(trackKey: String, audioReady: Boolean, onOpenSettings: () -> Unit) {
     val ui by VocalSeparationEngine.uiState.collectAsState()
-    if (!ui.enabled || ui.trackKey.isBlank()) return
+    if (!ui.enabled) return
+
+    val isCurrentSong = ui.trackKey == trackKey
+    val status = when (val currentStatus = ui.status) {
+        VocalSeparationStatus.MissingModel, VocalSeparationStatus.MissingRuntime -> currentStatus
+        else -> if (isCurrentSong) currentStatus else VocalSeparationStatus.Idle
+    }
+    when (status) {
+        VocalSeparationStatus.MissingModel, VocalSeparationStatus.MissingRuntime -> {
+            ArrowPreference(
+                title = "人声分离",
+                summary = if (status == VocalSeparationStatus.MissingRuntime) "还未下载 ONNX Runtime 推理引擎，点此去下载"
+                    else "还未下载人声分离模型，点此去下载",
+                onClick = onOpenSettings,
+            )
+            return
+        }
+        VocalSeparationStatus.Idle, is VocalSeparationStatus.Failed -> {
+            val canStart = isCurrentSong && audioReady && ui.sourceAvailable
+            val summary = when {
+                !canStart -> "正在等待音频"
+                status is VocalSeparationStatus.Failed -> "${status.message}，点此重试"
+                else -> "点此分离当前歌曲"
+            }
+            ArrowPreference(
+                title = "人声分离",
+                summary = summary,
+                enabled = canStart,
+                onClick = VocalSeparationEngine::startSeparation,
+            )
+            return
+        }
+        is VocalSeparationStatus.Preparing, is VocalSeparationStatus.Ready -> Unit
+    }
 
     val textStyle = MiuixTheme.textStyles.footnote1
     val textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
@@ -86,7 +135,7 @@ internal fun PlayerVocalSeparationControl() {
         title = "人声分离",
         bottomAction = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                when (val status = ui.status) {
+                when (status) {
                     is VocalSeparationStatus.Preparing -> {
                         val progress = status.progress.coerceIn(0f, 1f)
                         LinearProgressIndicator(progress = progress, modifier = Modifier.fillMaxWidth())
@@ -96,13 +145,10 @@ internal fun PlayerVocalSeparationControl() {
                         }
                     }
                     is VocalSeparationStatus.Ready -> {
-                        val model = when (VocalSeparationModel.byId(status.entry.modelId)) {
-                            VocalSeparationModel.KUIELAB_B_VOCALS -> "快速"
-                            VocalSeparationModel.KIM_VOCAL_2 -> "均衡"
-                            VocalSeparationModel.UVR_MDX_INST_HQ_4 -> "质量"
-                        }
+                        val model = VocalSeparationModel.byId(status.entry.modelId).shortLabel
                         val method = when (status.entry.backend) {
                             "GPU · WebGPU" -> "已使用GPU加速"
+                            "NPU · QNN" -> "使用 QNN NPU 与 CPU 混合推理"
                             "NNAPI" -> "使用NNAPI推理"
                             "CPU" -> "使用CPU计算"
                             else -> "读取分离缓存"
@@ -117,7 +163,7 @@ internal fun PlayerVocalSeparationControl() {
                         )
                         Slider(
                             value = mix.position.toFloat(),
-                            onValueChange = { VocalSeparationEngine.setMix(VocalSeparationMix(it.roundToInt())) },
+                            onValueChange = { VocalSeparationEngine.setMix(trackKey, VocalSeparationMix(it.roundToInt())) },
                             valueRange = 0f..VocalSeparationMix.MAX_POSITION.toFloat(),
                             steps = VocalSeparationMix.MAX_POSITION - 1,
                             showKeyPoints = true,
@@ -130,16 +176,6 @@ internal fun PlayerVocalSeparationControl() {
                             Text("原曲", Modifier.align(Alignment.Center), style = textStyle, color = textColor)
                             Text("仅人声", Modifier.align(Alignment.CenterEnd), style = textStyle, color = textColor)
                         }
-                    }
-                    VocalSeparationStatus.MissingModel ->
-                        Text("请在人声分离设置中下载${ui.model.label}模型", style = textStyle, color = textColor)
-                    VocalSeparationStatus.Idle -> {
-                        Text("当前歌曲还没有可用的分离结果", style = textStyle, color = textColor)
-                        TextButton(text = "重新分离", onClick = VocalSeparationEngine::retry)
-                    }
-                    is VocalSeparationStatus.Failed -> {
-                        Text(status.message, style = textStyle, color = MiuixTheme.colorScheme.error)
-                        TextButton(text = "重试", onClick = VocalSeparationEngine::retry)
                     }
                 }
             }
@@ -171,36 +207,135 @@ internal fun LocalPlayerActions(
     lyricsSelected: Boolean
 ) {
     val tint = color.copy(alpha = 0.6f)
-    IconButton(onClick = onClose, modifier = Modifier.size(48.dp)) {
-        Icon(MiuixIcons.Close, "关闭", tint = tint, modifier = Modifier.size(24.dp))
-    }
+    PlayerCloseButton(tint, onClick = onClose)
     Spacer(Modifier.width(16.dp))
     if (onLyrics != null) {
-        IconButton(onClick = onLyrics, modifier = Modifier.size(48.dp)) {
-            Icon(if (lyricsSelected) MiuixIcons.NotesFill else MiuixIcons.Notes, "歌词",
-                tint = if (lyricsSelected) color else tint, modifier = Modifier.size(24.dp))
-        }
+        PlayerLyricsButton(lyricsSelected, color, onClick = onLyrics)
         Spacer(Modifier.width(16.dp))
     }
-    IconButton(onClick = onPlayMode, modifier = Modifier.size(48.dp).alpha(if (locked) 0.35f else 1f)) {
-        Icon(when (playMode) { 1 -> MiuixIcons.Merge; 2 -> MiuixIcons.Replace; else -> MiuixIcons.Sort },
-            when (playMode) { 1 -> "乱序播放"; 2 -> "单曲循环"; else -> "顺序播放" },
-            tint = tint, modifier = Modifier.size(24.dp))
-    }
+    PlayerPlayModeButton(playMode, color, locked, onClick = onPlayMode)
     Spacer(Modifier.width(16.dp))
-    IconButton(onClick = onPlaylist, modifier = Modifier.size(48.dp).alpha(if (locked) 0.35f else 1f)) {
-        Icon(MiuixIcons.Playlist, "播放列表", tint = tint, modifier = Modifier.size(24.dp))
-    }
+    PlayerPlaylistButton(color, locked, onClick = onPlaylist)
     Spacer(Modifier.width(16.dp))
     if (onLyrics == null) {
-        IconButton(onClick = onEffects, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_md3_equalizer), "音效", tint = tint, modifier = Modifier.size(24.dp))
+        PlayerControlTooltip("音效") {
+            IconButton(onClick = onEffects, modifier = Modifier.size(48.dp)) {
+                Icon(painterResource(R.drawable.ic_md3_equalizer), "音效", tint = tint, modifier = Modifier.size(24.dp))
+            }
         }
         Spacer(Modifier.width(16.dp))
     }
-    IconButton(onClick = onMore, modifier = Modifier.size(48.dp)) {
-        Icon(MiuixIcons.More, "更多", tint = tint, modifier = Modifier.size(24.dp))
+    PlayerMoreButton(color, onClick = onMore)
+}
+
+@Composable
+internal fun PlayerControlTooltip(
+    label: String,
+    state: TooltipState = rememberTooltipState(),
+    position: TooltipAnchorPosition = TooltipAnchorPosition.Above,
+    content: @Composable () -> Unit
+) {
+    TooltipBox(label, state = state, positioning = position, content = content)
+}
+
+@Composable
+private fun PlayerTooltipButton(
+    label: String,
+    icon: ImageVector,
+    tint: Color,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    tooltipState: TooltipState = rememberTooltipState(),
+    buttonSize: Dp = 48.dp,
+    iconSize: Dp = 24.dp,
+    tooltipPosition: TooltipAnchorPosition = TooltipAnchorPosition.Above,
+    onClick: () -> Unit
+) {
+    PlayerControlTooltip(label, state = tooltipState, position = tooltipPosition) {
+        val sizedModifier = if (buttonSize.isSpecified) modifier.size(buttonSize) else modifier
+        IconButton(onClick = onClick, modifier = sizedModifier.alpha(if (enabled) 1f else 0.35f), enabled = enabled) {
+            Icon(icon, contentDescription = label, tint = tint, modifier = Modifier.size(iconSize))
+        }
     }
+}
+
+@Composable
+internal fun PlayerSkipButton(playerText: Color, locked: Boolean, forward: Boolean, onClick: () -> Unit) {
+    PlayerTooltipButton(
+        label = if (forward) "下一首" else "上一首",
+        icon = if (forward) MiuixIcons.ChevronForward else MiuixIcons.ChevronBackward,
+        tint = playerText,
+        enabled = !locked,
+        buttonSize = 56.dp,
+        iconSize = 32.dp,
+        onClick = onClick
+    )
+}
+
+@Composable
+internal fun PlayerPlaybackButton(isPlaying: Boolean, playerText: Color, onClick: () -> Unit) {
+    PlayerTooltipButton(
+        label = if (isPlaying) "暂停" else "播放",
+        icon = if (isPlaying) MiuixIcons.Pause else MiuixIcons.Play,
+        tint = playerText,
+        buttonSize = 56.dp,
+        iconSize = 40.dp,
+        onClick = onClick
+    )
+}
+
+@Composable
+internal fun PlayerCloseButton(tint: Color, buttonSize: Dp = 48.dp, onClick: () -> Unit) {
+    PlayerTooltipButton("关闭", MiuixIcons.Close, tint, buttonSize = buttonSize, onClick = onClick)
+}
+
+@Composable
+internal fun PlayerOutputButton(playerText: Color, onClick: () -> Unit) {
+    PlayerTooltipButton(
+        "音频投放", MiuixIcons.ScreenMirroring, playerText,
+        buttonSize = Dp.Unspecified, tooltipPosition = TooltipAnchorPosition.Below, onClick = onClick
+    )
+}
+
+@Composable
+internal fun PlayerPlayModeButton(playMode: Int, playerText: Color, locked: Boolean, onClick: () -> Unit) {
+    val (icon, label) = when (playMode) {
+        1 -> MiuixIcons.Merge to "随机播放"
+        2 -> MiuixIcons.Replace to "单曲循环"
+        else -> MiuixIcons.Sort to "顺序播放"
+    }
+    var showAfterSwitch by remember { mutableStateOf(false) }
+    val tooltip = key(playMode) { rememberTooltipState() }
+    LaunchedEffect(tooltip) {
+        if (showAfterSwitch) {
+            showAfterSwitch = false
+            withTimeoutOrNull(1500L) { tooltip.show(MutatePriority.UserInput) }
+        }
+    }
+    PlayerTooltipButton(label, icon, playerText.copy(alpha = 0.6f), enabled = !locked, tooltipState = tooltip) {
+        showAfterSwitch = true
+        onClick()
+    }
+}
+
+@Composable
+internal fun PlayerLyricsButton(showingLyrics: Boolean, playerText: Color, onClick: () -> Unit) {
+    PlayerTooltipButton(
+        label = if (showingLyrics) "隐藏歌词" else "显示歌词",
+        icon = if (showingLyrics) MiuixIcons.NotesFill else MiuixIcons.Notes,
+        tint = if (showingLyrics) playerText else playerText.copy(alpha = 0.6f),
+        onClick = onClick
+    )
+}
+
+@Composable
+internal fun PlayerPlaylistButton(playerText: Color, locked: Boolean, onClick: () -> Unit) {
+    PlayerTooltipButton("播放列表", MiuixIcons.Playlist, playerText.copy(alpha = 0.6f), enabled = !locked, onClick = onClick)
+}
+
+@Composable
+internal fun PlayerMoreButton(playerText: Color, onClick: () -> Unit) {
+    PlayerTooltipButton("更多", MiuixIcons.More, playerText.copy(alpha = 0.6f), onClick = onClick)
 }
 
 @Composable
@@ -364,31 +499,23 @@ internal fun FmLikeButton(
 ) {
     val playerDark = rememberPlayerDark()
     val playerText = if (playerDark) Color.White else Color.Black
-    IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
-        Icon(
-            imageVector = if (isLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-            contentDescription = if (isLiked) "取消喜欢" else "喜欢",
-            tint = if (isLiked) playerText else playerText.copy(alpha = 0.6f),
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    PlayerFavoriteButton(isLiked, playerText, modifier, onClick)
 }
 
 @Composable
 internal fun PlayerFavoriteButton(
     isLiked: Boolean,
     playerText: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
-        Icon(
-            imageVector = if (isLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-            contentDescription = if (isLiked) "取消收藏" else "收藏",
-            tint = if (isLiked) playerText else playerText.copy(alpha = 0.6f),
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    PlayerTooltipButton(
+        label = if (isLiked) "取消喜欢" else "喜欢",
+        icon = if (isLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
+        tint = if (isLiked) Color.Red else playerText.copy(alpha = 0.6f),
+        modifier = modifier,
+        onClick = onClick
+    )
 }
 
 @Composable
@@ -397,14 +524,7 @@ internal fun PlayerShareButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
-        Icon(
-            imageVector = MiuixIcons.Share,
-            contentDescription = "分享",
-            tint = playerText.copy(alpha = 0.6f),
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    PlayerTooltipButton("分享", MiuixIcons.Share, playerText.copy(alpha = 0.6f), modifier, onClick = onClick)
 }
 
 @Composable
@@ -413,12 +533,5 @@ internal fun PlayerCommentButton(
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
-    IconButton(onClick = onClick, modifier = modifier.size(48.dp)) {
-        Icon(
-            imageVector = Icons.AutoMirrored.Filled.Comment,
-            contentDescription = "评论",
-            tint = playerText.copy(alpha = 0.6f),
-            modifier = Modifier.size(24.dp)
-        )
-    }
+    PlayerTooltipButton("评论", Icons.AutoMirrored.Filled.Comment, playerText.copy(alpha = 0.6f), modifier, onClick = onClick)
 }

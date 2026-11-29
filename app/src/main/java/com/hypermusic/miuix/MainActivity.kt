@@ -262,7 +262,6 @@ fun MainScreen(
         val platform = com.hypermusic.miuix.data.api.PlatformManager.current
         if (currentScreen !is Screen.Search) viewModel.clearSearch()
         if (platform != previousPlatform) {
-            viewModel.switchPlaybackPlatform(previousPlatform, platform)
             if (platform == com.hypermusic.miuix.data.api.MusicPlatform.NETEASE) {
                 viewModel.invalidateQqHome()
                 viewModel.activateNetease()
@@ -276,6 +275,7 @@ fun MainScreen(
     var showPlayerPage by remember { mutableStateOf(false) }
     com.hypermusic.miuix.ui.components.PlayerImmersiveMode(showPlayerPage && ThemeSettings.playerImmersiveMode)
     var returnToPlayerFromSound by remember { mutableStateOf(false) }
+    var returnToPlayerFromVocalSeparation by remember { mutableStateOf(false) }
     var isNavigatingBack by remember { mutableStateOf(false) }
     val tabs = listOf("推荐", "收藏", "设置")
     val icons = listOf(MiuixIcons.Home, MiuixIcons.ListView, MiuixIcons.Settings)
@@ -1638,6 +1638,10 @@ fun MainScreen(
             is Screen.VocalSeparation -> {
                 com.hypermusic.miuix.ui.pages.VocalSeparationPage(onBack = {
                     if (!navigateBack()) currentScreen = Screen.Main
+                    if (returnToPlayerFromVocalSeparation) {
+                        returnToPlayerFromVocalSeparation = false
+                        showPlayerPage = true
+                    }
                 })
             }
             is Screen.About -> {
@@ -2351,6 +2355,11 @@ fun MainScreen(
                     }
                 },
                 onDrawerStateChanged = { isOpen -> isPlayerDrawerOpen = isOpen },
+                onNavigateToVocalSeparation = {
+                    returnToPlayerFromVocalSeparation = true
+                    showPlayerPage = false
+                    navigateTo(Screen.VocalSeparation)
+                },
                 onNavigateToArtist = { artistId ->
                     showPlayerPage = false
                     val prefix = when (viewModel.playerState.currentTrack?.source) {

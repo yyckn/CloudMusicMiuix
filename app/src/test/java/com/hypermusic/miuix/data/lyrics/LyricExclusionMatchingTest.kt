@@ -244,7 +244,8 @@ class LyricExclusionMatchingTest {
         try {
             for (colon in listOf(":", "：", "﹕")) {
                 for (credit in listOf("母带", "母带处理", "母带工作室", "短视频平台", "短视频平台合作",
-                    "杨琴", "杨琴演奏", "扬琴", "扬琴演奏", "手鼓", "手鼓演奏", "贝斯", "贝斯演奏", "鼓", "鼓演奏")) {
+                    "杨琴", "杨琴演奏", "扬琴", "扬琴演奏", "手鼓", "手鼓演奏", "贝斯", "贝斯演奏", "鼓", "鼓演奏",
+                    "运营方", "制作协力", "制作协力团队", "配唱制作人", "配唱制作人 Vocal Producer")) {
                     assertTrue(credit, excluded("$credit $colon 某人"))
                     assertFalse(credit, excluded("前缀$credit $colon 某人"))
                     assertFalse(credit, excluded("$credit 某人"))
@@ -255,9 +256,11 @@ class LyricExclusionMatchingTest {
                     assertFalse(credit, excluded("前缀$credit 某人"))
                 }
             }
-            for (keyword in listOf("违者必究", "酷狗音乐", "酷狗音乐人·星曜计划", "腾讯音乐", "翻唱授权", "授权翻唱")) {
+            for (keyword in listOf("违者必究", "酷狗音乐", "酷狗音乐人·星曜计划", "腾讯音乐", "翻唱授权", "授权翻唱",
+                "翻唱作品", "正版授权", "(哼唱)", "（哼唱）")) {
                 assertTrue(keyword, excluded("前缀${keyword}后缀"))
             }
+            assertFalse(excluded("我一路哼唱着"))
             val patterns = LyricExclusionRules.defaultRules.map { it.pattern }
             for (keyword in listOf("鼓", "贝斯", "演唱", "和声", "导演", "乐队", "录音", "编辑")) {
                 assertEquals(keyword, 1, patterns.count { it == "$keyword.*\\s*[:：﹕]" })

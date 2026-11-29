@@ -13,9 +13,11 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.hypermusic.miuix.data.api.*
+import com.hypermusic.miuix.ui.scan.CredentialImportController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 新平台共用原登录页的标题栏和二维码布局。 */
@@ -31,6 +33,14 @@ internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> 
     var status by remember(platform) { mutableStateOf("正在获取二维码…") }
     var deadline by remember(platform) { mutableLongStateOf(0L) }
     var secondsRemaining by remember(platform) { mutableIntStateOf(0) }
+    var showImport by remember(platform) { mutableStateOf(false) }
+    val initialImport = remember { CredentialImportController.completed }
+    val completedImport = CredentialImportController.completed
+    LaunchedEffect(completedImport) {
+        if (completedImport != null && completedImport != initialImport && completedImport.second == platform.trackSource) {
+            onSuccess()
+        }
+    }
     LaunchedEffect(deadline) {
         while (deadline > 0L) {
             secondsRemaining = ((deadline - android.os.SystemClock.elapsedRealtime() + 999) / 1000).coerceAtLeast(0).toInt()
@@ -91,7 +101,7 @@ internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> 
                     AdditionalQrCountdown(bitmap, secondsRemaining)
                 }
                 Column(Modifier.weight(1f).padding(start = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AdditionalLoginStatus(status, bitmap, context)
+                    AdditionalLoginStatus(status, bitmap, context) { showImport = true }
                 }
             }
         } else {
@@ -100,10 +110,23 @@ internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> 
                 QrCodeBox(bitmap, qqBackground = true)
                 AdditionalQrCountdown(bitmap, secondsRemaining)
                 Spacer(Modifier.height(24.dp))
-                AdditionalLoginStatus(status, bitmap, context)
+                AdditionalLoginStatus(status, bitmap, context) { showImport = true }
             }
         }
     }
+    LoginCredentialSheet(
+        show = showImport,
+        description = "粘贴从同一平台的「我的资料」复制的登录凭证，或选择导出的凭证文件。",
+        onDismiss = { showImport = false },
+        onImport = { raw ->
+            runCatching {
+                AdditionalCredentialShare.parse(platform.trackSource, raw)
+                CredentialImportController.submitCredential(platform.trackSource, raw)
+                ""
+            }
+        },
+        onSuccess = {},
+    )
 }
 
 @Composable
@@ -116,8 +139,11 @@ private fun AdditionalQrCountdown(bitmap: Bitmap?, secondsRemaining: Int) {
 }
 
 @Composable
-private fun AdditionalLoginStatus(status: String, bitmap: Bitmap?, context: android.content.Context) {
+private fun AdditionalLoginStatus(status: String, bitmap: Bitmap?, context: android.content.Context, onImport: () -> Unit) {
     Text(status, textAlign = TextAlign.Center, color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f))
     Spacer(Modifier.height(16.dp))
     SaveLoginQrButton(bitmap, context)
+    Spacer(Modifier.height(8.dp))
+    Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("导入登录信息") }
+    ScanCredentialQrButton()
 }

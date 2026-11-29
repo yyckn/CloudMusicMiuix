@@ -19,6 +19,51 @@ import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class PlaybackSnapshotPersistenceTest {
+    @Test fun switchingToQishuiRestoresPlaybackWithoutAComposedScreen() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assumeTrue("Requires a disposable test application ID", context.packageName.endsWith(".platformtest"))
+        val store = ViewModelStore()
+        lateinit var model: MusicPlayerViewModel
+        val qqTrack = Track(id = "test_qq", title = "QQ Test", artist = "Artist", artistId = "", album = "",
+            albumId = "", source = MusicPlatform.QQ.trackSource, sourceUrl = "", imgUrl = "")
+        val qishuiTrack = qqTrack.copy(id = "test_qishui", title = "Qishui Test", source = MusicPlatform.QISHUI.trackSource)
+        fun awaitTrack(track: Track) {
+            val deadline = android.os.SystemClock.uptimeMillis() + 5000
+            var actual: Track? = null
+            do {
+                instrumentation.runOnMainSync { actual = model.playerState.currentTrack }
+                if (actual == track) return
+                android.os.SystemClock.sleep(50)
+            } while (android.os.SystemClock.uptimeMillis() < deadline)
+            assertEquals(track, actual)
+        }
+        try {
+            instrumentation.runOnMainSync {
+                PlatformManager.select(MusicPlatform.QQ)
+                val gson = Gson()
+                context.getSharedPreferences("player_prefs", 0).edit()
+                    .putString("playback_snapshot_qq", gson.toJson(PlatformPlaybackSnapshot(track = qqTrack, playlist = listOf(qqTrack))))
+                    .putString("playback_snapshot_qishui", gson.toJson(PlatformPlaybackSnapshot(track = qishuiTrack, playlist = listOf(qishuiTrack), position = 4200)))
+                    .commit()
+                val owner = object : ViewModelStoreOwner { override val viewModelStore = store }
+                model = ViewModelProvider(owner, ViewModelProvider.AndroidViewModelFactory.getInstance(context.applicationContext as Application))[MusicPlayerViewModel::class.java]
+            }
+            awaitTrack(qqTrack)
+            instrumentation.runOnMainSync { PlatformManager.select(MusicPlatform.QISHUI) }
+            awaitTrack(qishuiTrack)
+            instrumentation.runOnMainSync {
+                assertEquals(listOf(qishuiTrack), model.currentPlaylist)
+                assertEquals(4200L, model.playerState.currentPosition)
+                assertEquals(false, model.playerState.isPlaying)
+                PlatformManager.select(MusicPlatform.QQ)
+            }
+            awaitTrack(qqTrack)
+        } finally {
+            instrumentation.runOnMainSync { store.clear() }
+        }
+    }
+
     @Test fun pendingTrackDoesNotInheritPreviousPlayerPosition() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

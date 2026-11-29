@@ -14,7 +14,6 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,6 +47,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.input.pointer.pointerInput
 import com.hypermusic.miuix.ui.theme.KeyboardShortcutSettings
 import com.hypermusic.miuix.ui.theme.ShortcutAction
@@ -77,8 +78,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
@@ -103,6 +105,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import coil.imageLoader
@@ -126,7 +129,6 @@ import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.FloatingActionButton
-import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.Slider
@@ -150,24 +152,9 @@ import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.ChevronBackward
-import top.yukonga.miuix.kmp.icon.extended.ChevronForward
-import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Download
-import top.yukonga.miuix.kmp.icon.extended.Favorites
-import top.yukonga.miuix.kmp.icon.extended.FavoritesFill
-import top.yukonga.miuix.kmp.icon.extended.Playlist
-import top.yukonga.miuix.kmp.icon.extended.Merge
-import top.yukonga.miuix.kmp.icon.extended.More
 import top.yukonga.miuix.kmp.icon.extended.Music
-import top.yukonga.miuix.kmp.icon.extended.Notes
-import top.yukonga.miuix.kmp.icon.extended.NotesFill
-import top.yukonga.miuix.kmp.icon.extended.Pause
-import top.yukonga.miuix.kmp.icon.extended.Play
-import top.yukonga.miuix.kmp.icon.extended.Replace
-import top.yukonga.miuix.kmp.icon.extended.ScreenMirroring
 import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.icon.extended.Sort
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.Comment
@@ -195,6 +182,7 @@ fun PlayerPage(
     onPlayTrack: (Track) -> Unit = {},
     onLoadLyrics: () -> Unit = {},
     onNavigateToSoundEffects: () -> Unit = {},
+    onNavigateToVocalSeparation: () -> Unit = {},
     onOpenSystemUI: () -> Unit = {},
     onLikeTrack: () -> Unit = {},
     onDrawerStateChanged: (Boolean) -> Unit = {},
@@ -214,7 +202,6 @@ fun PlayerPage(
     val qualityLabel = getQualityText(playerState.bitrate,
         if (controlsLocked && track == null) "正在加载" else playerState.audioQuality,
         isFMMode, isIntelligenceMode, ThemeSettings.showQuality, viewModel.fmModeLabel)
-    val controlIconAlpha = if (controlsLocked) 0.35f else 1f
     val onPreviousSafe: () -> Unit = { if (!controlsLocked) onPrevious() }
     val onNextSafe: () -> Unit = { if (!controlsLocked) onNext() }
     val onSwitchPlayModeSafe: () -> Unit = { if (!controlsLocked) onSwitchPlayMode() }
@@ -652,9 +639,7 @@ fun PlayerPage(
                                         PlayerArtistAlbumText(track, playerText, 14.sp, onArtistTextClick, onAlbumTextClick, modifier = Modifier.fillMaxWidth())
                                     }
                                     if (showCastButton) {
-                                        IconButton(onClick = onOpenSystemUI) {
-                                            Icon(imageVector = MiuixIcons.ScreenMirroring, contentDescription = "音频输出", tint = playerText)
-                                        }
+                                        PlayerOutputButton(playerText, onClick = onOpenSystemUI)
                                     }
                                 }
                                 
@@ -682,14 +667,14 @@ fun PlayerPage(
                                     }
                                     Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.ChevronBackward, contentDescription = "上一首", tint = playerText, modifier = Modifier.size(32.dp)) }
+                                            PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                                             Spacer(modifier = Modifier.width(24.dp))
                                             Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                                                 if (playerState.isLoading) InfiniteProgressIndicator(modifier = Modifier.size(40.dp))
-                                                else IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) { Icon(imageVector = if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play, contentDescription = if (playerState.isPlaying) "暂停" else "播放", tint = playerText, modifier = Modifier.size(40.dp)) }
+                                                else PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                                             }
                                             Spacer(modifier = Modifier.width(24.dp))
-                                            IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.ChevronForward, contentDescription = "下一首", tint = playerText, modifier = Modifier.size(32.dp)) }
+                                            PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                                         }
                                         Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                             if (isLocalTrack) {
@@ -698,14 +683,14 @@ fun PlayerPage(
                                                     onEffects = onNavigateToSoundEffects, onMore = { showMoreSheet = true },
                                                     onLyrics = null, lyricsSelected = false)
                                             } else {
-                                                IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) { Icon(imageVector = MiuixIcons.Close, contentDescription = "关闭", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                                                 if (!isFMMode && !isIntelligenceMode) {
                                                     Spacer(modifier = Modifier.width(16.dp))
-                                                    IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) { Icon(imageVector = when (playMode) { 0 -> MiuixIcons.Sort; 1 -> MiuixIcons.Merge; 2 -> MiuixIcons.Replace; else -> MiuixIcons.Sort }, contentDescription = when (playMode) { 0 -> "顺序播放"; 1 -> "乱序播放"; 2 -> "单曲循环"; else -> "顺序播放" }, tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                    PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                                                 }
                                                 Spacer(modifier = Modifier.width(16.dp))
                                                 if (!isFMMode && !isIntelligenceMode) {
-                                                    IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.Playlist, contentDescription = "播放列表", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                    PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                                                     Spacer(modifier = Modifier.width(16.dp))
                                                 }
                                                 if (isFMMode || isIntelligenceMode) {
@@ -724,10 +709,12 @@ fun PlayerPage(
                                                     Spacer(modifier = Modifier.width(16.dp))
                                                 }
                                                 if (!isFMMode && !isIntelligenceMode) {
-                                                    IconButton(onClick = { if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack() }, modifier = Modifier.size(48.dp)) { Icon(imageVector = if (isCurrentTrackLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites, contentDescription = if (isCurrentTrackLiked) "取消收藏" else "收藏", tint = if (isCurrentTrackLiked) MiuixTheme.colorScheme.primary else playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                    PlayerFavoriteButton(isCurrentTrackLiked, playerText) {
+                                                        if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
+                                                    }
                                                     Spacer(modifier = Modifier.width(16.dp))
                                                 }
-                                                IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) { Icon(imageVector = MiuixIcons.More, contentDescription = "更多", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerMoreButton(playerText) { showMoreSheet = true }
                                             }
                                         }
                                     }
@@ -751,9 +738,7 @@ fun PlayerPage(
                                 PlayerArtistAlbumText(track, playerText, 14.sp, onArtistTextClick, onAlbumTextClick)
                             }
                             if (showCastButton) {
-                                IconButton(onClick = onOpenSystemUI) {
-                                    Icon(MiuixIcons.ScreenMirroring, contentDescription = "音频输出", tint = playerText)
-                                }
+                                PlayerOutputButton(playerText, onClick = onOpenSystemUI)
                             }
                         }
                         Row(Modifier.fillMaxWidth().weight(1f).padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -806,14 +791,7 @@ fun PlayerPage(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.ChevronBackward,
-                                            contentDescription = "上一首",
-                                            tint = playerText,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
+                                    PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                                     Spacer(modifier = Modifier.width(24.dp))
                                     // 播放/暂停按钮
                                     Box(
@@ -825,25 +803,11 @@ fun PlayerPage(
                                                 modifier = Modifier.size(40.dp)
                                             )
                                         } else {
-                                            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) {
-                                                Icon(
-                                                    imageVector = if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play,
-                                                    contentDescription = if (playerState.isPlaying) "暂停" else "播放",
-                                                    tint = playerText,
-                                                    modifier = Modifier.size(40.dp)
-                                                )
-                                            }
+                                            PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                                         }
                                     }
                                     Spacer(modifier = Modifier.width(24.dp))
-                                    IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.ChevronForward,
-                                            contentDescription = "下一首",
-                                            tint = playerText,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
+                                    PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                                 }
 
                                 // 第二行：关闭、播放模式、播放列表、更多
@@ -852,43 +816,12 @@ fun PlayerPage(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.Close,
-                                            contentDescription = "关闭",
-                                            tint = playerText.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                                     if (!isFMMode && !isIntelligenceMode) {
                                         Spacer(modifier = Modifier.width(16.dp))
-                                        IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                            Icon(
-                                                imageVector = when (playMode) {
-                                                    0 -> MiuixIcons.Sort
-                                                    1 -> MiuixIcons.Merge
-                                                    2 -> MiuixIcons.Replace
-                                                    else -> MiuixIcons.Sort
-                                                },
-                                                contentDescription = when (playMode) {
-                                                    0 -> "顺序播放"
-                                                    1 -> "乱序播放"
-                                                    2 -> "单曲循环"
-                                                    else -> "顺序播放"
-                                                },
-                                                tint = playerText.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
+                                        PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                                         Spacer(modifier = Modifier.width(16.dp))
-                                        IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                            Icon(
-                                                imageVector = MiuixIcons.Playlist,
-                                                contentDescription = "播放列表",
-                                                tint = playerText.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
+                                        PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                                     }
                                     Spacer(modifier = Modifier.width(16.dp))
                                     if (isFMMode || isIntelligenceMode) {
@@ -907,29 +840,12 @@ fun PlayerPage(
                                         Spacer(modifier = Modifier.width(16.dp))
                                     }
                                     if (!isFMMode && !isIntelligenceMode) {
-                                        IconButton(
-                                            onClick = {
-                                                if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
-                                            },
-                                            modifier = Modifier.size(48.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isCurrentTrackLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-                                                contentDescription = if (isCurrentTrackLiked) "取消收藏" else "收藏",
-                                                tint = if (isCurrentTrackLiked) MiuixTheme.colorScheme.primary else playerText.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
+                                        PlayerFavoriteButton(isCurrentTrackLiked, playerText) {
+                                            if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
                                         }
                                         Spacer(modifier = Modifier.width(16.dp))
                                     }
-                                    IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.More,
-                                            contentDescription = "更多",
-                                            tint = playerText.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PlayerMoreButton(playerText) { showMoreSheet = true }
                                 }
                             }
                         } else {
@@ -938,47 +854,29 @@ fun PlayerPage(
                             Row(verticalAlignment = Alignment.CenterVertically) {
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
-                                Icon(MiuixIcons.Close, contentDescription = "关闭", tint = playerText.copy(alpha = 0.6f))
-                            }
+                            PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                             if (!isFMMode && !isIntelligenceMode) {
-                                IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                    Icon(when (playMode) { 1 -> MiuixIcons.Merge; 2 -> MiuixIcons.Replace; else -> MiuixIcons.Sort },
-                                        contentDescription = when (playMode) { 1 -> "随机播放"; 2 -> "单曲循环"; else -> "顺序播放" },
-                                        tint = playerText.copy(alpha = 0.6f))
-                                }
+                                PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                             }
                             }
                             Spacer(Modifier.width(16.dp))
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                Icon(MiuixIcons.ChevronBackward, contentDescription = "上一首", tint = playerText, modifier = Modifier.size(32.dp))
-                            }
+                            PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                             Spacer(Modifier.width(24.dp))
                             Box(Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                                 if (playerState.isLoading) InfiniteProgressIndicator(modifier = Modifier.size(40.dp))
-                                else IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) {
-                                    Icon(if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play,
-                                        contentDescription = if (playerState.isPlaying) "暂停" else "播放", tint = playerText,
-                                        modifier = Modifier.size(40.dp))
-                                }
+                                else PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                             }
                             Spacer(Modifier.width(24.dp))
-                            IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                Icon(MiuixIcons.ChevronForward, contentDescription = "下一首", tint = playerText, modifier = Modifier.size(32.dp))
-                            }
+                            PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                             }
                             Spacer(Modifier.width(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(16.dp),
                                 verticalAlignment = Alignment.CenterVertically) {
                             if (!isFMMode && !isIntelligenceMode) {
-                                IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                    Icon(MiuixIcons.Playlist, contentDescription = "播放列表", tint = playerText.copy(alpha = 0.6f))
-                                }
+                                PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                             }
-                            IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) {
-                                Icon(MiuixIcons.More, contentDescription = "更多", tint = playerText.copy(alpha = 0.6f))
-                            }
+                            PlayerMoreButton(playerText) { showMoreSheet = true }
                             }
                             }
                         }
@@ -1037,13 +935,7 @@ fun PlayerPage(
                             
                             // 投屏按钮
                             if (showCastButton) {
-                                IconButton(onClick = onOpenSystemUI) {
-                                    Icon(
-                                        imageVector = MiuixIcons.ScreenMirroring,
-                                        contentDescription = "音频输出",
-                                        tint = playerText
-                                    )
-                                }
+                                PlayerOutputButton(playerText, onClick = onOpenSystemUI)
                             }
                         }
 
@@ -1154,14 +1046,7 @@ fun PlayerPage(
                                     horizontalArrangement = Arrangement.Center,
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.ChevronBackward,
-                                            contentDescription = "上一首",
-                                            tint = playerText,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
+                                    PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                                     Spacer(modifier = Modifier.width(24.dp))
                                     // 播放/暂停按钮
                                     Box(
@@ -1173,25 +1058,11 @@ fun PlayerPage(
                                                 modifier = Modifier.size(40.dp)
                                             )
                                         } else {
-                                            IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) {
-                                                Icon(
-                                                    imageVector = if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play,
-                                                    contentDescription = if (playerState.isPlaying) "暂停" else "播放",
-                                                    tint = playerText,
-                                                    modifier = Modifier.size(40.dp)
-                                                )
-                                            }
+                                            PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                                         }
                                     }
                                     Spacer(modifier = Modifier.width(24.dp))
-                                    IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.ChevronForward,
-                                            contentDescription = "下一首",
-                                            tint = playerText,
-                                            modifier = Modifier.size(32.dp)
-                                        )
-                                    }
+                                    PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                                 }
 
                                 // 第二行：关闭、播放模式、播放列表、更多
@@ -1206,43 +1077,12 @@ fun PlayerPage(
                                             onEffects = onNavigateToSoundEffects, onMore = { showMoreSheet = true },
                                             onLyrics = null, lyricsSelected = false)
                                     } else {
-                                        IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
-                                            Icon(
-                                                imageVector = MiuixIcons.Close,
-                                                contentDescription = "关闭",
-                                                tint = playerText.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
+                                        PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                                         if (!isFMMode && !isIntelligenceMode) {
                                             Spacer(modifier = Modifier.width(16.dp))
-                                            IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                                Icon(
-                                                    imageVector = when (playMode) {
-                                                        0 -> MiuixIcons.Sort
-                                                        1 -> MiuixIcons.Merge
-                                                        2 -> MiuixIcons.Replace
-                                                        else -> MiuixIcons.Sort
-                                                    },
-                                                    contentDescription = when (playMode) {
-                                                        0 -> "顺序播放"
-                                                        1 -> "乱序播放"
-                                                        2 -> "单曲循环"
-                                                        else -> "顺序播放"
-                                                    },
-                                                    tint = playerText.copy(alpha = 0.6f),
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            }
+                                            PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                                             Spacer(modifier = Modifier.width(16.dp))
-                                            IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                                Icon(
-                                                    imageVector = MiuixIcons.Playlist,
-                                                    contentDescription = "播放列表",
-                                                    tint = playerText.copy(alpha = 0.6f),
-                                                    modifier = Modifier.size(24.dp)
-                                                )
-                                            }
+                                            PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                                         }
                                         Spacer(modifier = Modifier.width(16.dp))
                                         if (isFMMode || isIntelligenceMode) {
@@ -1261,29 +1101,12 @@ fun PlayerPage(
                                             Spacer(modifier = Modifier.width(16.dp))
                                         }
                                         if (!isFMMode && !isIntelligenceMode) {
-                                            IconButton(
-                                                onClick = {
-                                                    if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
-                                                },
-                                                modifier = Modifier.size(48.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isCurrentTrackLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-                                                    contentDescription = if (isCurrentTrackLiked) "取消收藏" else "收藏",
-                                                    tint = if (isCurrentTrackLiked) MiuixTheme.colorScheme.primary else playerText.copy(alpha = 0.6f),
-                                                    modifier = Modifier.size(24.dp)
-                                                )
+                                            PlayerFavoriteButton(isCurrentTrackLiked, playerText) {
+                                                if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
                                             }
                                             Spacer(modifier = Modifier.width(16.dp))
                                         }
-                                        IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) {
-                                            Icon(
-                                                imageVector = MiuixIcons.More,
-                                                contentDescription = "更多",
-                                                tint = playerText.copy(alpha = 0.6f),
-                                                modifier = Modifier.size(24.dp)
-                                            )
-                                        }
+                                        PlayerMoreButton(playerText) { showMoreSheet = true }
                                     }
                                 }
                             }
@@ -1473,9 +1296,7 @@ fun PlayerPage(
                                     PlayerArtistAlbumText(track, playerText, 14.sp, onArtistTextClick, onAlbumTextClick, modifier = Modifier.fillMaxWidth())
                                 }
                                 if (showCastButton) {
-                                    IconButton(onClick = onOpenSystemUI) {
-                                        Icon(imageVector = MiuixIcons.ScreenMirroring, contentDescription = "音频输出", tint = playerText)
-                                    }
+                                    PlayerOutputButton(playerText, onClick = onOpenSystemUI)
                                 }
                             }
 
@@ -1547,14 +1368,14 @@ fun PlayerPage(
                                 }
                                 Column(modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
-                                        IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.ChevronBackward, contentDescription = "上一首", tint = playerText, modifier = Modifier.size(32.dp)) }
+                                        PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                                         Spacer(modifier = Modifier.width(24.dp))
                                         Box(modifier = Modifier.size(72.dp), contentAlignment = Alignment.Center) {
                                             if (playerState.isLoading) InfiniteProgressIndicator(modifier = Modifier.size(40.dp))
-                                            else IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) { Icon(imageVector = if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play, contentDescription = if (playerState.isPlaying) "暂停" else "播放", tint = playerText, modifier = Modifier.size(40.dp)) }
+                                            else PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                                         }
                                         Spacer(modifier = Modifier.width(24.dp))
-                                        IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.ChevronForward, contentDescription = "下一首", tint = playerText, modifier = Modifier.size(32.dp)) }
+                                        PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                                     }
                                     Row(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), horizontalArrangement = if ((isFMMode || isIntelligenceMode) && screenWidth < 400.dp) Arrangement.SpaceEvenly else Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
                                         if (isLocalTrack) {
@@ -1564,9 +1385,9 @@ fun PlayerPage(
                                                 onLyrics = { showLyricsInFullScreen = !showLyricsInFullScreen }, lyricsSelected = showLyricsInFullScreen)
                                         } else {
                                             if (isFMMode || isIntelligenceMode) {
-                                                IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) { Icon(imageVector = MiuixIcons.Close, contentDescription = "关闭", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                                                 if (screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
-                                                IconButton(onClick = { showLyricsInFullScreen = !showLyricsInFullScreen }, modifier = Modifier.size(48.dp)) { Icon(imageVector = if (showLyricsInFullScreen) MiuixIcons.NotesFill else MiuixIcons.Notes, contentDescription = "歌词", tint = if (showLyricsInFullScreen) playerText else playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerLyricsButton(showLyricsInFullScreen, playerText) { showLyricsInFullScreen = !showLyricsInFullScreen }
                                                 if (screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
                                                 FmLikeButton(
                                                     isLiked = isCurrentTrackLiked,
@@ -1578,16 +1399,18 @@ fun PlayerPage(
                                                 PlayerShareButton(playerText) { onShare() }
                                                 if (screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
                                             } else {
-                                                IconButton(onClick = { showLyricsInFullScreen = !showLyricsInFullScreen }, modifier = Modifier.size(48.dp)) { Icon(imageVector = if (showLyricsInFullScreen) MiuixIcons.NotesFill else MiuixIcons.Notes, contentDescription = "歌词", tint = if (showLyricsInFullScreen) playerText else playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerLyricsButton(showLyricsInFullScreen, playerText) { showLyricsInFullScreen = !showLyricsInFullScreen }
                                                 Spacer(modifier = Modifier.width(16.dp))
-                                                IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) { Icon(imageVector = when (playMode) { 0 -> MiuixIcons.Sort; 1 -> MiuixIcons.Merge; 2 -> MiuixIcons.Replace; else -> MiuixIcons.Sort }, contentDescription = when (playMode) { 0 -> "顺序播放"; 1 -> "乱序播放"; 2 -> "单曲循环"; else -> "顺序播放" }, tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                                                 Spacer(modifier = Modifier.width(16.dp))
-                                                IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) { Icon(imageVector = MiuixIcons.Playlist, contentDescription = "播放列表", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                                                 Spacer(modifier = Modifier.width(16.dp))
-                                                IconButton(onClick = { if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack() }, modifier = Modifier.size(48.dp)) { Icon(imageVector = if (isCurrentTrackLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites, contentDescription = if (isCurrentTrackLiked) "取消收藏" else "收藏", tint = if (isCurrentTrackLiked) MiuixTheme.colorScheme.primary else playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                                PlayerFavoriteButton(isCurrentTrackLiked, playerText) {
+                                                    if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
+                                                }
                                                 Spacer(modifier = Modifier.width(16.dp))
                                             }
-                                            IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) { Icon(imageVector = MiuixIcons.More, contentDescription = "更多", tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp)) }
+                                            PlayerMoreButton(playerText) { showMoreSheet = true }
                                         }
                                     }
                                 }
@@ -1627,13 +1450,7 @@ fun PlayerPage(
                         
                         // 投屏按钮
                         if (showCastButton) {
-                            IconButton(onClick = onOpenSystemUI) {
-                                Icon(
-                                    imageVector = MiuixIcons.ScreenMirroring,
-                                    contentDescription = "音频输出",
-                                    tint = playerText
-                                )
-                            }
+                            PlayerOutputButton(playerText, onClick = onOpenSystemUI)
                         }
                     }
 
@@ -1817,14 +1634,7 @@ fun PlayerPage(
                             horizontalArrangement = Arrangement.Center,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            IconButton(onClick = onPreviousSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                Icon(
-                                    imageVector = MiuixIcons.ChevronBackward,
-                                    contentDescription = "上一首",
-                                    tint = playerText,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
+                            PlayerSkipButton(playerText, controlsLocked, forward = false, onClick = onPreviousSafe)
                             Spacer(modifier = Modifier.width(24.dp))
                             // 播放/暂停按钮
                             Box(
@@ -1836,25 +1646,11 @@ fun PlayerPage(
                                         modifier = Modifier.size(40.dp)
                                     )
                                 } else {
-                                    IconButton(onClick = onTogglePlayPause, modifier = Modifier.size(56.dp)) {
-                                        Icon(
-                                            imageVector = if (playerState.isPlaying) MiuixIcons.Pause else MiuixIcons.Play,
-                                            contentDescription = if (playerState.isPlaying) "暂停" else "播放",
-                                            tint = playerText,
-                                            modifier = Modifier.size(40.dp)
-                                        )
-                                    }
+                                    PlayerPlaybackButton(playerState.isPlaying, playerText, onClick = onTogglePlayPause)
                                 }
                             }
                             Spacer(modifier = Modifier.width(24.dp))
-                            IconButton(onClick = onNextSafe, modifier = Modifier.size(56.dp).alpha(controlIconAlpha)) {
-                                Icon(
-                                    imageVector = MiuixIcons.ChevronForward,
-                                    contentDescription = "下一首",
-                                    tint = playerText,
-                                    modifier = Modifier.size(32.dp)
-                                )
-                            }
+                            PlayerSkipButton(playerText, controlsLocked, forward = true, onClick = onNextSafe)
                         }
 
                         // 第二行：关闭/播放模式/歌词/播放列表
@@ -1872,17 +1668,10 @@ fun PlayerPage(
                                     onLyrics = { coroutineScope.launch { pagerState.animateScrollToPage(if (pagerState.currentPage == 0) 1 else 0) } }, lyricsSelected = pagerState.currentPage == 1)
                             } else {
                                 if (isFMMode || isIntelligenceMode) {
-                                    IconButton(onClick = onBackClick, modifier = Modifier.size(48.dp)) {
-                                        Icon(imageVector = MiuixIcons.Close, contentDescription = "关闭",
-                                            tint = playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp))
-                                    }
+                                    PlayerCloseButton(playerText.copy(alpha = 0.6f), onClick = onBackClick)
                                     if (screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
-                                    IconButton(onClick = {
+                                    PlayerLyricsButton(pagerState.currentPage == 1, playerText) {
                                         coroutineScope.launch { pagerState.animateScrollToPage(if (pagerState.currentPage == 0) 1 else 0) }
-                                    }, modifier = Modifier.size(48.dp)) {
-                                        Icon(imageVector = if (pagerState.currentPage == 1) MiuixIcons.NotesFill else MiuixIcons.Notes,
-                                            contentDescription = "歌词", tint = if (pagerState.currentPage == 1) playerText else playerText.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(24.dp))
                                     }
                                     if (screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
                                     FmLikeButton(
@@ -1895,73 +1684,20 @@ fun PlayerPage(
                                     PlayerShareButton(playerText) { onShare() }
                                 } else {
                                     // 歌词按钮
-                                    IconButton(
-                                        onClick = {
-                                            coroutineScope.launch {
-                                                if (pagerState.currentPage == 0) {
-                                                    pagerState.animateScrollToPage(1)
-                                                } else {
-                                                    pagerState.animateScrollToPage(0)
-                                                }
-                                            }
-                                        },
-                                        modifier = Modifier.size(48.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (pagerState.currentPage == 1) MiuixIcons.NotesFill else MiuixIcons.Notes,
-                                            contentDescription = "歌词",
-                                            tint = if (pagerState.currentPage == 1) {
-                                                playerText
-                                            } else {
-                                                playerText.copy(alpha = 0.6f)
-                                            },
-                                            modifier = Modifier.size(24.dp)
-                                        )
+                                    PlayerLyricsButton(pagerState.currentPage == 1, playerText) {
+                                        coroutineScope.launch { pagerState.animateScrollToPage(if (pagerState.currentPage == 0) 1 else 0) }
                                     }
                                     Spacer(modifier = Modifier.width(16.dp))
-                                    IconButton(onClick = onSwitchPlayModeSafe, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = when (playMode) {
-                                                0 -> MiuixIcons.Sort
-                                                1 -> MiuixIcons.Merge
-                                                2 -> MiuixIcons.Replace
-                                                else -> MiuixIcons.Sort
-                                            },
-                                            contentDescription = when (playMode) {
-                                                0 -> "顺序播放"
-                                                1 -> "乱序播放"
-                                                2 -> "单曲循环"
-                                                else -> "顺序播放"
-                                            },
-                                            tint = playerText.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PlayerPlayModeButton(playMode, playerText, controlsLocked, onClick = onSwitchPlayModeSafe)
                                     Spacer(modifier = Modifier.width(16.dp))
-                                    IconButton(onClick = { if (!controlsLocked) showPlaylistSheet = true }, modifier = Modifier.size(48.dp).alpha(controlIconAlpha)) {
-                                        Icon(
-                                            imageVector = MiuixIcons.Playlist,
-                                            contentDescription = "播放列表",
-                                            tint = playerText.copy(alpha = 0.6f),
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                    PlayerPlaylistButton(playerText, controlsLocked) { showPlaylistSheet = true }
                                     Spacer(modifier = Modifier.width(16.dp))
-                                    IconButton(onClick = { if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack() }, modifier = Modifier.size(48.dp)) {
-                                        Icon(imageVector = if (isCurrentTrackLiked) MiuixIcons.FavoritesFill else MiuixIcons.Favorites,
-                                            contentDescription = if (isCurrentTrackLiked) "取消收藏" else "收藏",
-                                            tint = if (isCurrentTrackLiked) MiuixTheme.colorScheme.primary else playerText.copy(alpha = 0.6f), modifier = Modifier.size(24.dp))
+                                    PlayerFavoriteButton(isCurrentTrackLiked, playerText) {
+                                        if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
                                     }
                                 }
                                 if ((!isFMMode && !isIntelligenceMode) || screenWidth >= 400.dp) Spacer(modifier = Modifier.width(16.dp))
-                                IconButton(onClick = { showMoreSheet = true }, modifier = Modifier.size(48.dp)) {
-                                    Icon(
-                                        imageVector = MiuixIcons.More,
-                                        contentDescription = "更多",
-                                        tint = playerText.copy(alpha = 0.6f),
-                                        modifier = Modifier.size(24.dp)
-                                    )
-                                }
+                                PlayerMoreButton(playerText) { showMoreSheet = true }
                             }
                         }
                     }
@@ -1970,12 +1706,9 @@ fun PlayerPage(
             }
             } // 结束手机卡片封面样式
             
-            // Playback sheet handle stays below the status bar in every layout.
-            Box(
-                modifier = Modifier.align(Alignment.TopCenter)
-                    .padding(top = topPadding + 2.dp)
-                    .width(48.dp).height(4.dp)
-                    .background(playerText.copy(alpha = 0.45f), RoundedCornerShape(50))
+            PlayerDragHandle(
+                color = playerText,
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
             )
 
             // 播放列表抽屉（作为覆盖层）
@@ -1999,14 +1732,8 @@ fun PlayerPage(
                 insideMargin = DpSize(12.dp, 0.dp),
                 startAction = null,
                 endAction = {
-                    IconButton(
-                        onClick = { showPlaylistSheet = false }
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Close,
-                            contentDescription = "关闭",
-                            tint = MiuixTheme.colorScheme.onSurface
-                        )
+                    PlayerCloseButton(MiuixTheme.colorScheme.onSurface, buttonSize = Dp.Unspecified) {
+                        showPlaylistSheet = false
                     }
                 },
                 onDismissRequest = { showPlaylistSheet = false }
@@ -2059,17 +1786,20 @@ fun PlayerPage(
                     }
 
                     // 定位到当前歌曲
-                    FloatingActionButton(
-                        onClick = { shouldScrollToCurrent = true },
+                    Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(end = 16.dp, bottom = 24.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.MyLocation,
-                            contentDescription = "定位到当前歌曲",
-                            tint = MiuixTheme.colorScheme.onPrimary
-                        )
+                        PlayerControlTooltip("定位到当前歌曲") {
+                            FloatingActionButton(onClick = { shouldScrollToCurrent = true }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = "定位到当前歌曲",
+                                    tint = MiuixTheme.colorScheme.onPrimary
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -2081,14 +1811,8 @@ fun PlayerPage(
                 insideMargin = DpSize(12.dp, 0.dp),
                 startAction = null,
                 endAction = {
-                    IconButton(
-                        onClick = { showMoreSheet = false }
-                    ) {
-                        Icon(
-                            imageVector = MiuixIcons.Close,
-                            contentDescription = "关闭",
-                            tint = MiuixTheme.colorScheme.onSurface
-                        )
+                    PlayerCloseButton(MiuixTheme.colorScheme.onSurface, buttonSize = Dp.Unspecified) {
+                        showMoreSheet = false
                     }
                 },
                 onDismissRequest = { showMoreSheet = false }
@@ -2099,7 +1823,7 @@ fun PlayerPage(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
                 ) {
                     if (!isLocalTrack) item {
-                        TrackMoreActions(liked = isCurrentTrackLiked,
+                        TrackMoreActions(liked = isCurrentTrackLiked, showTooltips = true,
                             onShare = { showMoreSheet = false; onShare() },
                             onLike = {
                                 showMoreSheet = false
@@ -2162,7 +1886,16 @@ fun PlayerPage(
                                     showSpeedDialog = true
                                 }
                             )
-                            if (track != null) PlayerVocalSeparationControl()
+                            if (track != null) {
+                                PlayerVocalSeparationControl(
+                                    trackKey = "${track.source}:${track.id}",
+                                    audioReady = !controlsLocked,
+                                    onOpenSettings = {
+                                        showMoreSheet = false
+                                        onNavigateToVocalSeparation()
+                                    },
+                                )
+                            }
                         }
                     }
 
@@ -2378,6 +2111,44 @@ fun PlayerPage(
             },
         )
     }
+    }
+}
+
+@Composable
+private fun PlayerDragHandle(color: Color, modifier: Modifier = Modifier) {
+    var pressed by remember { mutableStateOf(false) }
+    val pressProgress = animateFloatAsState(
+        targetValue = if (pressed) 1f else 0f,
+        animationSpec = tween(durationMillis = if (pressed) 100 else 150),
+        label = "player_drag_handle_press",
+    )
+    ComposeCanvas(
+        modifier = modifier.size(width = 64.dp, height = 14.dp)
+            .pointerHoverIcon(PointerIcon.Hand)
+            .pointerInput(Unit) {
+                // Observe the press without consuming events from the sheet's swipe gesture.
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    pressed = true
+                    try {
+                        do {
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
+                        } while (event.changes.any { it.id == down.id && it.pressed })
+                    } finally {
+                        pressed = false
+                    }
+                }
+            },
+    ) {
+        val progress = pressProgress.value
+        val width = (48f + 10f * progress).dp.toPx()
+        val height = (4f + progress).dp.toPx()
+        drawRoundRect(
+            color = color.copy(alpha = 0.45f - 0.15f * progress),
+            topLeft = Offset((size.width - width) / 2f, (size.height - height) / 2f),
+            size = Size(width, height),
+            cornerRadius = CornerRadius(height / 2f),
+        )
     }
 }
 

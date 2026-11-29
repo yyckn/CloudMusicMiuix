@@ -308,7 +308,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private var playbackGeneration = 0
     private var playTrackRequestId = 0
-    private var pendingPlatformRestore: MusicPlatform? = null
+    private var playbackPlatform = PlatformManager.current
+    private var pendingPlatformRestore: MusicPlatform? = playbackPlatform
     private val initialPlaybackReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     private var dailyShortcutJob: Job? = null
     private var clearServiceOnConnect = false
@@ -431,25 +432,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         bindMediaService()
         startProgressUpdate()
 
-        // 先应用保存的账号，再发起所有依赖登录态的数据/播放请求，
-        // 否则启动瞬间仍会使用最后登录账号（NeteaseApi.init 载入的 cookies）。
-        // Post startup work until construction has initialized the state declared below this init block.
+        // Post until the ViewModel has initialized the fields declared below this block.
         viewModelScope.launch(Dispatchers.Main) {
-          try {
-            val initialGeneration = playbackGeneration
-            if (PlatformManager.current == MusicPlatform.NETEASE) applySavedAccounts()
-            if (initialGeneration != playbackGeneration) return@launch
-            val restored = restorePlatformPlayback(PlatformManager.current)
-            if (!restored) {
-                loadLastPlayedTrack()
-                loadLastPlaylist()
+            var initial = true
+            PlatformManager.selection.collect { platform ->
+                if (platform != playbackPlatform) switchPlaybackPlatform(platform)
+                else if (initial) restoreSelectedPlayback(platform, initial = true)
+                initial = false
             }
-            if (PlatformManager.current == MusicPlatform.NETEASE) loadNeteasePages()
-
-            if (!restored && PlatformManager.current == MusicPlatform.NETEASE) restorePlaybackMode()
-          } finally {
-            initialPlaybackReady.complete(Unit)
-          }
         }
     }
 
@@ -466,6 +456,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             positionOverride ?: servicePosition ?: playerState.currentPosition, playMode,
             isFMMode, isIntelligenceMode, fmPlaylist.toList(), fmIndex,
             intelligencePlaylist.toList(), intelligenceIndex, intelligenceSeedSongId, intelligencePlaylistId, albumPlayback, additionalRadioId, fmModeLabel)
+        if (!snapshot.belongsTo(platform)) return
         prefs.edit().putString(snapshotKey(platform), gson.toJson(snapshot)).apply()
     }
 
@@ -495,16 +486,37 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         return true
     }
 
-    fun switchPlaybackPlatform(from: MusicPlatform, to: MusicPlatform) {
+    private fun switchPlaybackPlatform(to: MusicPlatform) {
+        val from = playbackPlatform
+        if (from == to) return
         if (pendingPlatformRestore != from) savePlatformPlayback(from)
+        playbackPlatform = to
         clearPlaybackForPlatformSwitch(clearSaved = false)
+        playMode = 0
+        restoreSelectedPlayback(to)
+    }
+
+    private fun restoreSelectedPlayback(platform: MusicPlatform, initial: Boolean = false) {
         val generation = playbackGeneration
-        pendingPlatformRestore = to
+        pendingPlatformRestore = platform
         viewModelScope.launch {
-            if (to == MusicPlatform.NETEASE) applySavedAccounts()
-            if (generation == playbackGeneration && PlatformManager.current == to) {
-                restorePlatformPlayback(to)
-                pendingPlatformRestore = null
+            try {
+                if (platform == MusicPlatform.NETEASE) applySavedAccounts()
+                if (generation != playbackGeneration || PlatformManager.current != platform) return@launch
+                val restored = restorePlatformPlayback(platform)
+                if (initial) {
+                    if (!restored) {
+                        loadLastPlayedTrack()
+                        loadLastPlaylist()
+                    }
+                    if (platform == MusicPlatform.NETEASE) {
+                        loadNeteasePages()
+                        if (!restored) restorePlaybackMode()
+                    }
+                }
+            } finally {
+                if (playbackPlatform == platform && generation == playbackGeneration) pendingPlatformRestore = null
+                initialPlaybackReady.complete(Unit)
             }
         }
     }
@@ -524,7 +536,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         if (track != null) {
             saveLastPlayedTrack(track)
             saveLastPlaylist()
-            savePlatformPlayback(PlatformManager.current, positionOverride = position)
+            savePlatformPlayback(playbackPlatform, positionOverride = position)
         }
     }
 
@@ -1507,6 +1519,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun playTrackWithMode(track: Track, playlist: List<Track>, fromAlbum: Boolean = false) {
+        if (!trackBelongsToCurrentPlatform(track)) return
         if (com.hypermusic.miuix.data.download.OfflineLibrary.versions(track).size > 1) {
             com.hypermusic.miuix.data.download.Downloads.requestLocalVersion(track) { chosen ->
                 val keptTrack = com.hypermusic.miuix.data.download.OfflineLibrary.localTrack(chosen)
@@ -2395,7 +2408,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             playerState = playerState.copy(currentTrack = track, currentPosition = 0, isPlaying = true,
                 isLoading = false, error = null, bitrate = downloaded.bitrate, audioQuality = downloaded.quality, lyricOffsetMs = 0)
             saveLastPlayedTrack(track); saveLastPlaylist()
-            savePlatformPlayback(PlatformManager.current, positionOverride = 0)
+            savePlatformPlayback(playbackPlatform, positionOverride = 0)
             service.setPlaylist(currentPlaylist)
             service.playTrackWithUrl(track, java.io.File(downloaded.path).toURI().toString(), "download:${downloaded.id}")
             isCurrentTrackLiked = false
@@ -2412,7 +2425,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             playerState = playerState.copy(isLoading = true, isPlaying = false, error = null, currentTrack = track,
                 currentPosition = 0, bitrate = 0, audioQuality = "", lyricOffsetMs = 0)
             saveLastPlayedTrack(track); saveLastPlaylist()
-            savePlatformPlayback(PlatformManager.current, positionOverride = 0)
+            savePlatformPlayback(playbackPlatform, positionOverride = 0)
             isCurrentTrackLiked = false
             loadLyrics(); checkIfCurrentTrackLiked()
             prepareCrossPlayback(track, 0L, resume = true, restore = false)
@@ -2423,7 +2436,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 if (generation != playbackGeneration || requestId != playTrackRequestId) return@launch
                 playerState = playerState.copy(isLoading = true, error = null, currentTrack = track, currentPosition = 0, bitrate = 0, audioQuality = "", lyricOffsetMs = 0)
                 saveLastPlayedTrack(track); saveLastPlaylist()
-                savePlatformPlayback(PlatformManager.current, positionOverride = 0)
+                savePlatformPlayback(playbackPlatform, positionOverride = 0)
                 isCurrentTrackLiked = false
                 loadLyrics(); checkIfCurrentTrackLiked()
                 try {
@@ -2460,7 +2473,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 playerState = playerState.copy(isLoading = true, error = null, currentTrack = track, currentPosition = 0, bitrate = 0, audioQuality = "", lyricOffsetMs = 0)
                 saveLastPlayedTrack(track)
                 saveLastPlaylist()
-                savePlatformPlayback(PlatformManager.current, positionOverride = 0)
+                savePlatformPlayback(playbackPlatform, positionOverride = 0)
                 isCurrentTrackLiked = false
                 checkIfCurrentTrackLiked()
                 loadLyrics()
@@ -2508,7 +2521,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             playerState = playerState.copy(isLoading = true, error = null, currentTrack = track, currentPosition = 0, bitrate = 0, audioQuality = "", lyricOffsetMs = 0)
             saveLastPlayedTrack(track)
             saveLastPlaylist()
-            savePlatformPlayback(PlatformManager.current, positionOverride = 0)
+            savePlatformPlayback(playbackPlatform, positionOverride = 0)
 
             // 第一阶段：立即用元数据（无歌词）更新 Lyricon
             loadLyrics()
@@ -2992,7 +3005,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     override fun onCleared() {
-        if (pendingPlatformRestore != PlatformManager.current) savePlatformPlayback(PlatformManager.current)
+        if (pendingPlatformRestore != playbackPlatform) savePlatformPlayback(playbackPlatform)
         super.onCleared()
         if (isBound) {
             mediaPlaybackService?.onTrackChangedListener = null

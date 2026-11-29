@@ -247,11 +247,7 @@ private fun VocalSeparationCacheSheet(
                 }
             }
             items(entries, key = { it.id }) { entry ->
-                val model = when (VocalSeparationModel.byId(entry.modelId)) {
-                    VocalSeparationModel.KUIELAB_B_VOCALS -> "快速模型"
-                    VocalSeparationModel.KIM_VOCAL_2 -> "均衡模型"
-                    VocalSeparationModel.UVR_MDX_INST_HQ_4 -> "质量模型"
-                }
+                val model = "${VocalSeparationModel.byId(entry.modelId).shortLabel}模型"
                 val artistAndAlbum = listOf(entry.artist, entry.album).filter { it.isNotBlank() }.joinToString(" - ")
                 val toggle = {
                     selection = if (entry.id in selection) selection - entry.id else selection + entry.id

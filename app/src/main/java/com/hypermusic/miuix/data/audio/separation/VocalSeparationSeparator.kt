@@ -35,6 +35,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 
 object VocalSeparationSeparator {
     private const val TAG = "VocalSeparation"
@@ -42,14 +43,10 @@ object VocalSeparationSeparator {
     private const val ENCODING_PCM_24BIT_PACKED = 21
     private const val ENCODING_PCM_32BIT = 22
     private const val VULKAN_1_1 = (1 shl 22) or (1 shl 12)
-    private val snapdragonModel = Regex("SM[0-9]{4}(?![0-9])", RegexOption.IGNORE_CASE)
+    private const val DEMUCS_SEGMENT = 343_980
+    private const val DEMUCS_OVERLAP = DEMUCS_SEGMENT / 8
+    private const val DEMUCS_STRIDE = DEMUCS_SEGMENT - DEMUCS_OVERLAP
     private val adrenoWebGpuModels = setOf(
-        "SM8475", // 8+ Gen 1
-        "SM8550", // 8 Gen 2
-        "SM8650", "SM8635", // 8 Gen 3, 8s Gen 3
-        "SM8750", "SM8735", // 8 Elite, 8s Gen 4
-        "SM8850", "SM8845", // 8 Elite Gen 5, 8 Gen 5
-        "SM8950", "SM8975", // 8 Elite Gen 6, 8 Elite Extreme Gen 6
         "SM7475", "SM7675", // 7+ Gen 2 / Gen 3
         "SM7550", "SM7750", // 7 Gen 3 / Gen 4
         "SM7435", "SM7635", // 7s Gen 2 / Gen 3 / Gen 4
@@ -84,12 +81,14 @@ object VocalSeparationSeparator {
             onProgress(1f)
             return@withContext it
         }
+        VocalSeparationNativeRuntime.loadOnnx(context)
 
         val workDir = File(context.cacheDir, "vocal_separation_tmp").apply { mkdirs() }
         var downloadedFile: File? = null
         val decoded = File.createTempFile("decoded_44k_", ".f32", workDir)
         val vocalsTemp = File.createTempFile("vocals_", ".pcm", workDir)
         val instTemp = File.createTempFile("instrumental_", ".pcm", workDir)
+        val profileDir = File(workDir, "${decoded.name}.profile")
 
         try {
             onProgress(0.02f)
@@ -112,17 +111,26 @@ object VocalSeparationSeparator {
             currentCoroutineContext().ensureActive()
 
             val started = SystemClock.elapsedRealtime()
-            val backends = inferenceBackends(context)
+            val backends = inferenceBackends(context, model)
             var completedBackend = ""
             for (backend in backends) {
                 currentCoroutineContext().ensureActive()
                 try {
-                    createSession(context, model, backend).use { session ->
+                    createSession(context, model, backend, profileDir).use { session ->
                         onBackendSelected(backend.label)
                         Log.i(TAG, "separating \"$title\" with ${model.id} on ${backend.label}")
                         Pcm16Writer(vocalsTemp).use { vocalsWriter ->
                             Pcm16Writer(instTemp).use { instWriter ->
-                                separateMdx(session, model, decoded, totalFrames, vocalsWriter, instWriter, onProgress)
+                                val mdx = model.mdx
+                                if (mdx != null) {
+                                    separateMdx(
+                                        session, mdx, decoded, totalFrames, vocalsWriter, instWriter,
+                                        verifyQnn = backend == InferenceBackend.QNN,
+                                        onProgress = onProgress,
+                                    )
+                                } else {
+                                    separateDemucs(session, decoded, totalFrames, vocalsWriter, instWriter, onProgress)
+                                }
                             }
                         }
                     }
@@ -161,18 +169,20 @@ object VocalSeparationSeparator {
         } finally {
             decoded.delete()
             downloadedFile?.delete()
+            profileDir.deleteRecursively()
         }
     }
 
     internal enum class InferenceBackend(val label: String) {
+        QNN("NPU · QNN"),
         WEBGPU("GPU · WebGPU"),
         NNAPI("NNAPI"),
         CPU("CPU"),
     }
 
-    private fun inferenceBackends(context: Context): List<InferenceBackend> {
+    private fun inferenceBackends(context: Context, model: VocalSeparationModel): List<InferenceBackend> {
         if (!VocalSeparationSettings.value.hardwareAcceleration) return listOf(InferenceBackend.CPU)
-        return inferenceBackends(
+        val fallback = inferenceBackends(
             socModel = Build.SOC_MODEL,
             hasVulkan = context.packageManager.hasSystemFeature(
                 PackageManager.FEATURE_VULKAN_HARDWARE_VERSION,
@@ -180,6 +190,10 @@ object VocalSeparationSeparator {
             ),
             available = OrtEnvironment.getAvailableProviders(),
         )
+        // HTDemucs uses DFT and other operators that HTP cannot cover, and partitioning
+        // these graphs can take minutes before audio processing even starts.
+        return if (model.mdx != null && VocalSeparationNativeRuntime.hasQnnNpu(context)) listOf(InferenceBackend.QNN) + fallback
+        else fallback
     }
 
     internal fun inferenceBackends(
@@ -187,21 +201,32 @@ object VocalSeparationSeparator {
         hasVulkan: Boolean,
         available: Set<OrtProvider>,
     ): List<InferenceBackend> = buildList {
-        val model = snapdragonModel.matchAt(socModel.trim(), 0)?.value?.uppercase()
-        if (hasVulkan && model in adrenoWebGpuModels && OrtProvider.WEBGPU in available) {
+        val supportsWebGpu = VocalSeparationDevice.supportFor(socModel) != VocalSeparationSupport.Unsupported ||
+            VocalSeparationDevice.modelNumber(socModel) in adrenoWebGpuModels
+        if (hasVulkan && supportsWebGpu && OrtProvider.WEBGPU in available) {
             add(InferenceBackend.WEBGPU)
         }
         if (OrtProvider.NNAPI in available) add(InferenceBackend.NNAPI)
         add(InferenceBackend.CPU)
     }
 
-    private fun createSession(context: Context, model: VocalSeparationModel, backend: InferenceBackend): OrtSession {
+    private fun createSession(
+        context: Context,
+        model: VocalSeparationModel,
+        backend: InferenceBackend,
+        profileDir: File,
+    ): OrtSession {
         val env = OrtEnvironment.getEnvironment()
         val modelFile = VocalSeparationModelStore.file(model, context)
         return OrtSession.SessionOptions().use { options ->
             val maxThreads = if (backend == InferenceBackend.CPU) 8 else 6
             options.setIntraOpNumThreads(Runtime.getRuntime().availableProcessors().coerceIn(2, maxThreads))
             when (backend) {
+                InferenceBackend.QNN -> {
+                    if (!profileDir.mkdirs()) throw OrtException("无法创建 QNN 探测目录")
+                    options.enableProfiling(File(profileDir, "qnn").absolutePath)
+                    VocalSeparationNativeRuntime.configureQnn(context, env, options)
+                }
                 InferenceBackend.WEBGPU -> options.addWebGPU(emptyMap())
                 InferenceBackend.NNAPI -> options.addNnapi()
                 InferenceBackend.CPU -> Unit
@@ -212,11 +237,12 @@ object VocalSeparationSeparator {
 
     private suspend fun separateMdx(
         session: OrtSession,
-        model: VocalSeparationModel,
+        model: VocalSeparationModel.MdxConfig,
         decodedFile: File,
         totalFrames: Int,
         vocalsWriter: Pcm16Writer,
         instWriter: Pcm16Writer,
+        verifyQnn: Boolean,
         onProgress: (Float) -> Unit,
     ) {
         val env = OrtEnvironment.getEnvironment()
@@ -271,6 +297,9 @@ object VocalSeparationSeparator {
                         val inferenceStart = SystemClock.elapsedRealtime()
                         session.run(inputs, outputs).close()
                         inferenceMs += SystemClock.elapsedRealtime() - inferenceStart
+                        if (verifyQnn && chunkIndex == 0 && !usedQnn(session)) {
+                            throw OrtException("此模型在当前设备上没有分配到 QNN NPU")
+                        }
                         outputBuffer.rewind()
                         outputBuffer.get(outputScratch)
 
@@ -298,6 +327,92 @@ object VocalSeparationSeparator {
             }
         }
         Log.i(TAG, "model inference: ${inferenceMs}ms across $totalChunks chunks")
+    }
+
+    private fun usedQnn(session: OrtSession): Boolean {
+        val profilePath = session.endProfiling()
+        if (profilePath.isBlank()) return false
+        return runCatching {
+            val events = JSONArray(File(profilePath).readText())
+            (0 until events.length()).any { index ->
+                events.optJSONObject(index)?.optJSONObject("args")?.optString("provider") == "QNNExecutionProvider"
+            }
+        }.getOrDefault(false)
+    }
+
+    private suspend fun separateDemucs(
+        session: OrtSession,
+        decodedFile: File,
+        totalFrames: Int,
+        vocalsWriter: Pcm16Writer,
+        instWriter: Pcm16Writer,
+        onProgress: (Float) -> Unit,
+    ) {
+        val env = OrtEnvironment.getEnvironment()
+        val chunk = DEMUCS_SEGMENT
+        val stride = DEMUCS_STRIDE
+        val overlap = DEMUCS_OVERLAP
+        val input = directFloatBuffer(2 * chunk)
+        val left = FloatArray(chunk)
+        val right = FloatArray(chunk)
+        val bytes = ByteArray(chunk * 8)
+        val previous = Array(4) { FloatArray(overlap) }
+        val inputName = session.inputNames.single()
+        val outputName = session.outputNames.single()
+
+        OnnxTensor.createTensor(env, input, longArrayOf(1, 2, chunk.toLong())).use { tensor ->
+            val inputs = mapOf(inputName to tensor)
+            RandomAccessFile(decodedFile, "r").use { source ->
+                var offset = 0
+                while (offset < totalFrames) {
+                    currentCoroutineContext().ensureActive()
+                    readWindow(source, offset, chunk, totalFrames, bytes, left, right)
+                    input.clear()
+                    input.put(left)
+                    input.put(right)
+                    input.rewind()
+                    val valid = minOf(chunk, totalFrames - offset)
+                    val last = valid == totalFrames - offset
+                    val emit = if (last) valid else stride
+                    session.run(inputs, setOf(outputName)).use { result ->
+                        val stems = (result[0] as OnnxTensor).floatBuffer
+                        check(stems.remaining() == 8 * chunk) { "HTDemucs 模型输出形状无效" }
+                        for (index in 0 until emit) {
+                            val vocalLeft = stems[6 * chunk + index]
+                            val vocalRight = stems[7 * chunk + index]
+                            val instLeft = stems[index] + stems[2 * chunk + index] + stems[4 * chunk + index]
+                            val instRight = stems[chunk + index] + stems[3 * chunk + index] + stems[5 * chunk + index]
+                            val blend = if (offset != 0 && index < overlap) index.toFloat() / overlap else 1f
+                            if (blend < 1f) {
+                                val tail = 1f - blend
+                                vocalsWriter.write(
+                                    floatToPcm16(previous[0][index] * tail + vocalLeft * blend),
+                                    floatToPcm16(previous[1][index] * tail + vocalRight * blend),
+                                )
+                                instWriter.write(
+                                    floatToPcm16(previous[2][index] * tail + instLeft * blend),
+                                    floatToPcm16(previous[3][index] * tail + instRight * blend),
+                                )
+                            } else {
+                                vocalsWriter.write(floatToPcm16(vocalLeft), floatToPcm16(vocalRight))
+                                instWriter.write(floatToPcm16(instLeft), floatToPcm16(instRight))
+                            }
+                        }
+                        if (!last) {
+                            for (i in 0 until overlap) {
+                                val index = stride + i
+                                previous[0][i] = stems[6 * chunk + index]
+                                previous[1][i] = stems[7 * chunk + index]
+                                previous[2][i] = stems[index] + stems[2 * chunk + index] + stems[4 * chunk + index]
+                                previous[3][i] = stems[chunk + index] + stems[3 * chunk + index] + stems[5 * chunk + index]
+                            }
+                        }
+                    }
+                    offset += emit
+                    onProgress(0.18f + 0.78f * (offset.toFloat() / totalFrames))
+                }
+            }
+        }
     }
 
     private fun directFloatBuffer(size: Int): FloatBuffer =

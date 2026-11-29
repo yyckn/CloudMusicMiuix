@@ -104,7 +104,9 @@ internal class QqQrDevice private constructor(
             val result = root.getAsJsonObject("req_0") ?: error("QQ 音乐登录响应缺少数据")
             val global = root.get("code")?.asInt ?: 0
             val code = result.get("code")?.asInt ?: 0
-            check(global == 0 && code == 0) { "QQ 音乐登录请求失败（$global/$code）" }
+            if (global != 0 || code != 0) {
+                throw QqMusicCgiException(code.takeIf { it != 0 } ?: global, "QQ 音乐登录请求失败（$global/$code）")
+            }
             return result.getAsJsonObject("data") ?: error("QQ 音乐登录响应缺少内容")
         }
     }

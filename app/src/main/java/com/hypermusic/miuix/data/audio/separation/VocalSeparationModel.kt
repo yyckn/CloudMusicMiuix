@@ -4,34 +4,28 @@ import android.content.Context
 import org.json.JSONObject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlin.math.roundToInt
 
-/** 人声分离模型元数据。全部为 UVR MDX-Net 系列，适配端侧 ONNX Runtime。 */
+/** 通过 ONNX Runtime 执行的 MDX-Net 和 HTDemucs 模型。 */
 enum class VocalSeparationModel(
-    val id: String,
+    override val id: String,
     val label: String,
     val summary: String,
-    val nFft: Int,
-    val hopLength: Int,
-    val dimF: Int,
-    val dimT: Int,
-    val compensate: Float,
-    val vocalsIsPrimary: Boolean,
-    val fileName: String,
-    val url: String,
-    val sizeBytes: Long,
-    val sha256: String,
-) {
+    val shortLabel: String,
+    override val fileName: String,
+    override val url: String,
+    override val sizeBytes: Long,
+    override val sha256: String,
+    val mdx: MdxConfig? = null,
+    override val archiveEntries: Set<String> = emptySet(),
+    override val installedSize: Long = sizeBytes,
+    override val installedSha256: String = sha256,
+) : VocalSeparationResource {
     KUIELAB_B_VOCALS(
         id = "kuielab_b_vocals",
         label = "KUILab B Vocals (快速)",
         summary = "约28MB，分离最快，适合日常实时切换人声或伴奏",
-        nFft = 6144,
-        hopLength = 1024,
-        dimF = 2048,
-        dimT = 256,
-        compensate = 1.035f,
-        vocalsIsPrimary = true,
+        shortLabel = "快速",
+        mdx = MdxConfig(nFft = 6144, dimF = 2048, compensate = 1.035f, vocalsIsPrimary = true),
         fileName = "kuielab_b_vocals.onnx",
         url = "https://coldp.github.io/hyperchanger-updateinfo/models/kuielab_b_vocals.onnx",
         sizeBytes = 29_703_204L,
@@ -41,12 +35,8 @@ enum class VocalSeparationModel(
         id = "kim_vocal_2",
         label = "Kim Vocal 2 (均衡)",
         summary = "约64MB，人声还原更加干净细腻，但慢于上一模型",
-        nFft = 7680,
-        hopLength = 1024,
-        dimF = 3072,
-        dimT = 256,
-        compensate = 1.009f,
-        vocalsIsPrimary = true,
+        shortLabel = "均衡",
+        mdx = MdxConfig(nFft = 7680, dimF = 3072, compensate = 1.009f, vocalsIsPrimary = true),
         fileName = "Kim_Vocal_2.onnx",
         url = "https://coldp.github.io/hyperchanger-updateinfo/models/Kim_Vocal_2.onnx",
         sizeBytes = 66_759_214L,
@@ -56,17 +46,45 @@ enum class VocalSeparationModel(
         id = "uvr_mdx_inst_hq_4",
         label = "UVR Inst HQ 4 (质量)",
         summary = "约56MB，优先保证人声和伴奏纯净度，但分离速度较慢",
-        nFft = 5120,
-        hopLength = 1024,
-        dimF = 2560,
-        dimT = 256,
-        compensate = 1.019f,
-        vocalsIsPrimary = false,
+        shortLabel = "质量",
+        mdx = MdxConfig(nFft = 5120, dimF = 2560, compensate = 1.019f, vocalsIsPrimary = false),
         fileName = "UVR-MDX-NET-Inst_HQ_4.onnx",
         url = "https://coldp.github.io/hyperchanger-updateinfo/models/UVR-MDX-NET-Inst_HQ_4.onnx",
         sizeBytes = 59_074_342L,
         sha256 = "3c4b5b9b05090fdf238f38ba5046813982d50e2a652e9cb3324ea79720c3c9c8",
+    ),
+    HTDEMUCS_INT8(
+        id = "htdemucs_int8",
+        label = "HTDemucs INT8 (低内存)",
+        summary = "约94 MB，量化四轨模型，适合复杂编曲，分离耗时较长",
+        shortLabel = "HTDemucs INT8",
+        fileName = "htdemucs-dft-int8-fp16-chunked.onnx",
+        url = "https://coldp.github.io/hyperchanger-updateinfo/models/htdemucs-dft-int8-fp16-chunked.onnx",
+        sizeBytes = 98_511_195L,
+        sha256 = "4a5fb5eb9a80250cf5b943c49e7b934631729abdc91915b02200f732dcb372e9",
+    ),
+    HTDEMUCS_FP16(
+        id = "htdemucs_fp16",
+        label = "HTDemucs FP16 (高精)",
+        summary = "下载约78 MB，解压后约124 MB，半精度四轨模型，分离耗时较长",
+        shortLabel = "HTDemucs FP16",
+        fileName = "htdemucs-dft-fp16-transparent.onnx",
+        url = "https://coldp.github.io/hyperchanger-updateinfo/models/htdemucs-dft-fp16-transparent.zip",
+        sizeBytes = 81_691_224L,
+        sha256 = "b708bc7da8ec740890a9aa80a5ab9e7a8d89c586d1569d9a63be1c28bc3a8c8a",
+        archiveEntries = setOf("htdemucs-dft-fp16-transparent.onnx"),
+        installedSize = 129_981_572L,
+        installedSha256 = "10d0d51c78f5ed1bc8e2c7b47f816169e810d78e4ebd510369c4a6a2b362221e",
     );
+
+    data class MdxConfig(
+        val nFft: Int,
+        val dimF: Int,
+        val compensate: Float,
+        val vocalsIsPrimary: Boolean,
+        val hopLength: Int = 1024,
+        val dimT: Int = 256,
+    )
 
     companion object {
         val DEFAULT: VocalSeparationModel = KUIELAB_B_VOCALS
@@ -92,7 +110,6 @@ data class VocalSeparationConfig(
     val enabled: Boolean = false,
     val model: VocalSeparationModel = VocalSeparationModel.DEFAULT,
     val hardwareAcceleration: Boolean = true,
-    val mix: VocalSeparationMix = VocalSeparationMix.ORIGINAL,
 )
 
 object VocalSeparationConfigCodec {
@@ -100,7 +117,6 @@ object VocalSeparationConfigCodec {
         put("enabled", config.enabled)
         put("model", config.model.id)
         put("hardwareAcceleration", config.hardwareAcceleration)
-        put("mixPosition", config.mix.position)
     }.toString()
 
     fun decode(raw: String?): VocalSeparationConfig {
@@ -110,23 +126,11 @@ object VocalSeparationConfigCodec {
             enabled = obj.optBoolean("enabled", false),
             model = VocalSeparationModel.byId(obj.optString("model")),
             hardwareAcceleration = obj.optBoolean("hardwareAcceleration", true),
-            mix = VocalSeparationMix(
-                obj.optInt("mixPosition", -1).takeIf { it in 0..VocalSeparationMix.MAX_POSITION }
-                    ?: when (obj.optString("mix")) {
-                        "INSTRUMENTAL_ONLY" -> 0
-                        "REDUCED_VOCALS" -> 5
-                        "ORIGINAL" -> 10
-                        "REDUCED_INSTRUMENTAL" -> 15
-                        "VOCALS_ONLY" -> 20
-                        else -> (obj.optDouble("vocalVolume", 1.0).coerceIn(0.0, 1.0) * 10)
-                            .takeIf { it.isFinite() }?.roundToInt() ?: 10
-                    },
-            ),
         )
     }
 }
 
-/** 人声分离开关、模型、硬件加速和人声音量的持久化。 */
+/** 人声分离开关、模型和硬件加速的持久化。 */
 object VocalSeparationSettings {
     private const val PREFS = "vocal_separation"
     private const val KEY_CONFIG = "config"
@@ -150,7 +154,6 @@ object VocalSeparationSettings {
     fun setEnabled(enabled: Boolean) = update { it.copy(enabled = enabled) }
     fun setModel(model: VocalSeparationModel) = update { it.copy(model = model) }
     fun setHardwareAcceleration(enabled: Boolean) = update { it.copy(hardwareAcceleration = enabled) }
-    fun setMix(mix: VocalSeparationMix) = update { it.copy(mix = mix) }
 
     @Synchronized
     private fun update(block: (VocalSeparationConfig) -> VocalSeparationConfig) {

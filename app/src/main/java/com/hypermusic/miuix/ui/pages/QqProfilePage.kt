@@ -34,11 +34,7 @@ import com.hypermusic.miuix.ui.FeedBottomPads
 import com.hypermusic.miuix.ui.components.BlurredBar
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.*
-import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
@@ -54,8 +50,6 @@ fun QqProfilePage(onBackClick: () -> Unit, onLogout: () -> Unit, selectedAccount
     var error by remember(accountId) { mutableStateOf<String?>(null) }
     var showLogout by remember { mutableStateOf(false) }
     var showCredentialQr by remember { mutableStateOf(false) }
-    var exportType by remember { mutableStateOf<String?>(null) }
-    var exportCountdown by remember { mutableIntStateOf(3) }
     val scrollBehavior = MiuixScrollBehavior()
     val refreshState = rememberPullToRefreshState()
     val backdrop = rememberPageBlurBackdrop()
@@ -82,12 +76,6 @@ fun QqProfilePage(onBackClick: () -> Unit, onLogout: () -> Unit, selectedAccount
             refreshing = false
         }
     }
-    LaunchedEffect(exportType) {
-        if (exportType != null) {
-            exportCountdown = 3
-            while (exportCountdown > 0) { delay(1000); exportCountdown-- }
-        }
-    }
     Scaffold(topBar = {
         BlurredBar(backdrop = backdrop) {
             TopAppBar(title = "我的资料", largeTitle = "我的资料", scrollBehavior = scrollBehavior,
@@ -95,11 +83,17 @@ fun QqProfilePage(onBackClick: () -> Unit, onLogout: () -> Unit, selectedAccount
                 defaultWindowInsetsPadding = false,
                 navigationIcon = { PageBackButton(onClick = { onBackClick() }) },
                 actions = {
-                    OverlayIconDropdownMenu(entry = DropdownEntry(items = listOf(
-                        DropdownItem(text = "二维码分享登录凭证", onClick = { showCredentialQr = true }),
-                        DropdownItem(text = "复制登录凭证到剪贴板", onClick = { exportType = "clipboard" }),
-                        DropdownItem(text = "将登录凭证导出为文件", onClick = { exportType = "file" })
-                    ))) { Icon(imageVector = MiuixIcons.Share, contentDescription = "导出", tint = MiuixTheme.colorScheme.onSurface) }
+                    CredentialExportMenu(
+                        onShareQr = { showCredentialQr = true },
+                        onCopy = {
+                            QqMusicApi.exportCredential(accountId)?.let { credential ->
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("login_credentials", credential))
+                                Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onSaveFile = { fileSaver.launch("qqmusic-loginkey.json") },
+                    )
                 })
         }
     }) { padding ->
@@ -176,27 +170,6 @@ fun QqProfilePage(onBackClick: () -> Unit, onLogout: () -> Unit, selectedAccount
                     Spacer(Modifier.width(20.dp))
                     TextButton(text = "确定", onClick = { showLogout = false; onLogout() }, modifier = Modifier.weight(1f),
                         colors = ButtonDefaults.textButtonColorsPrimary())
-                }
-            })
-        OverlayDialog(show = exportType != null, title = "警告",
-            summary = "登录凭证可用于登录你的账号，请勿随意分享。导出后请妥善保管。",
-            onDismissRequest = { exportType = null }, content = {
-                Column {
-                    TextButton(text = if (exportCountdown > 0) "已了解风险，继续导出（$exportCountdown）" else "已了解风险，继续导出",
-                        enabled = exportCountdown == 0, onClick = {
-                            val type = exportType
-                            exportType = null
-                            if (type == "file") fileSaver.launch("qqmusic-loginkey.json") else {
-                                val credential = QqMusicApi.exportCredential(accountId)
-                                if (credential != null) {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    clipboard.setPrimaryClip(ClipData.newPlainText("login_credentials", credential))
-                                    Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }, modifier = Modifier.fillMaxWidth(), colors = ButtonDefaults.textButtonColorsPrimary())
-                    Spacer(Modifier.height(8.dp))
-                    TextButton(text = "取消", onClick = { exportType = null }, modifier = Modifier.fillMaxWidth())
                 }
             })
     }

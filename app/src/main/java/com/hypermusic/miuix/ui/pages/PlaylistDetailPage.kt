@@ -716,8 +716,18 @@ internal fun SharedTrackRow(
     showVip: Boolean = true,
     modifier: Modifier = Modifier,
     supportingText: String? = null,
-    durationLabel: String? = null
+    durationLabel: String? = null,
+    highlightSearchMatches: Boolean = false,
 ) {
+    val highlights = track.qqSearchHighlights.takeIf { highlightSearchMatches }
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val subtitle = "${track.artist} - ${track.album}"
+    val titleText = remember(track.title, highlights?.title, primaryColor) {
+        highlightSearchText(track.title, highlights?.title.orEmpty(), primaryColor)
+    }
+    val subtitleText = remember(subtitle, highlights?.subtitle, primaryColor) {
+        highlightSearchText(subtitle, highlights?.subtitle.orEmpty(), primaryColor)
+    }
     Card(
         modifier = modifier
             .fillMaxWidth()
@@ -767,7 +777,7 @@ internal fun SharedTrackRow(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = track.title,
+                text = titleText,
                 modifier = Modifier.weight(1f, fill = false),
                 fontSize = MiuixTheme.textStyles.headline1.fontSize,
                 fontWeight = FontWeight.Medium,
@@ -795,7 +805,7 @@ internal fun SharedTrackRow(
                     Spacer(modifier = Modifier.width(4.dp))
                 }
                 Text(
-                    text = "${track.artist} - ${track.album}",
+                    text = subtitleText,
                     fontSize = MiuixTheme.textStyles.body2.fontSize,
                     color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     maxLines = 1,
@@ -810,6 +820,7 @@ internal fun SharedTrackRow(
         }
     }
 }
+
 
 private fun formatDuration(durationMs: Long): String {
     if (durationMs <= 0) return "--:--"

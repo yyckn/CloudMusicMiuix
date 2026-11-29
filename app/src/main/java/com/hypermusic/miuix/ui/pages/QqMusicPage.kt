@@ -49,6 +49,7 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
     val pullToRefreshState = rememberPullToRefreshState()
     val blurBackdrop = rememberPageBlurBackdrop()
     val tabActive = com.hypermusic.miuix.ui.components.LocalMainTabActive.current
+    val loggedIn = QqMusicApi.currentAccount() != null
     LaunchedEffect(tab, QqMusicApi.dataAccountId, tabActive) {
         if (tabActive && tab == 0) viewModel.loadQqHome()
     }
@@ -87,8 +88,10 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
                 item {
                     LazyRow(modifier = Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp)) {
-                        items(listOf(QqMusicApi.HomeFeature.RADAR, QqMusicApi.HomeFeature.DAILY,
-                            QqMusicApi.HomeFeature.NEW_SONGS)) { feature ->
+                        val visibleFeatures = QqMusicApi.HomeFeature.entries.filter {
+                            loggedIn || it != QqMusicApi.HomeFeature.DAILY
+                        }
+                        items(visibleFeatures, key = { it.name }) { feature ->
                             val result = features[feature]
                             val detail = result?.getOrNull()
                             val cover = detail?.tracks?.firstOrNull()?.imgUrl
@@ -107,7 +110,6 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
                                 onClick = {
                                     if (detail != null) onFeatureClick(detail)
                                     else if (result == null) android.widget.Toast.makeText(context, "正在加载${feature.title}", android.widget.Toast.LENGTH_SHORT).show()
-                                    else if (feature == QqMusicApi.HomeFeature.DAILY && !QqMusicApi.isLoggedIn()) onLoginClick()
                                     else {
                                         android.widget.Toast.makeText(context, result.exceptionOrNull()?.message ?: "加载失败", android.widget.Toast.LENGTH_SHORT).show()
                                         viewModel.loadQqHome(force = true)
@@ -142,12 +144,12 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
                         }
                     }
                 }
-            } else if (!QqMusicApi.isLoggedIn()) {
+            } else if (!loggedIn) {
                 item { Card(onClick = onLoginClick, pressFeedbackType = PressFeedbackType.Sink, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { BasicComponent(title = "登录QQ音乐", summary = "登录后查看个人歌单") } }
             }
             if (loading) item { Text("正在加载…", modifier = Modifier.padding(16.dp)) }
             error?.let { message -> item { Text(message, modifier = Modifier.padding(16.dp)) } }
-            if (tab != 0 && QqMusicApi.isLoggedIn()) {
+            if (tab != 0 && loggedIn) {
                 val personal = playlists.filter { it.isPersonalCollection }.map { playlist ->
                     playlist.copy(title = com.hypermusic.miuix.data.model.displayQqLikedPlaylistTitle(playlist.title, QqMusicApi.accountName))
                 }

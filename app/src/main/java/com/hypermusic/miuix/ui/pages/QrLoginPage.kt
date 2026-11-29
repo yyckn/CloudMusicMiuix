@@ -324,6 +324,12 @@ private fun StatusSection(
     Button(onClick = onImportClick, modifier = Modifier.fillMaxWidth()) {
         Text("导入登录信息")
     }
+    ScanCredentialQrButton()
+}
+
+@Composable
+internal fun ScanCredentialQrButton() {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val scanner = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == android.app.Activity.RESULT_OK) {
             result.data?.getStringExtra(com.hypermusic.miuix.ui.scan.QrScannerActivity.EXTRA_RESULT)?.let {

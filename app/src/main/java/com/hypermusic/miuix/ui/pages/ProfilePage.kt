@@ -29,7 +29,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -50,7 +49,6 @@ import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
 import com.hypermusic.miuix.ui.components.AsyncImage
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.model.UserProfile
-import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.BasicComponent
 import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
@@ -69,10 +67,6 @@ import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
-import top.yukonga.miuix.kmp.icon.extended.Share
-import top.yukonga.miuix.kmp.menu.OverlayIconDropdownMenu
-import top.yukonga.miuix.kmp.basic.DropdownEntry
-import top.yukonga.miuix.kmp.basic.DropdownItem
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.ArrowPreference
@@ -100,11 +94,7 @@ fun ProfilePage(
     var isLoading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var showLogoutDialog by remember { mutableStateOf(false) }
-    var showExportWarning by remember { mutableStateOf(false) }
     var showCredentialQr by remember { mutableStateOf(false) }
-    var exportType by remember { mutableStateOf("") } // "clipboard" or "file"
-    var exportButtonEnabled by remember { mutableStateOf(false) }
-    var exportCountdown by remember { mutableIntStateOf(3) }
     val pullToRefreshState = rememberPullToRefreshState()
 
     // SAF文件选择器
@@ -127,19 +117,6 @@ fun ProfilePage(
 
     BackHandler {
         onBackClick()
-    }
-
-    // 导出警告对话框倒计时
-    LaunchedEffect(showExportWarning) {
-        if (showExportWarning) {
-            exportButtonEnabled = false
-            exportCountdown = 3
-            for (i in 3 downTo 1) {
-                exportCountdown = i
-                delay(1000)
-            }
-            exportButtonEnabled = true
-        }
     }
 
     // 加载用户信息（当isLoggedIn或profileVersion变化时重新加载）
@@ -203,33 +180,16 @@ fun ProfilePage(
                     defaultWindowInsetsPadding = false,
                     navigationIcon = { PageBackButton(onClick = { onBackClick() }) },
                     actions = {
-                        OverlayIconDropdownMenu(
-                            entry = DropdownEntry(
-                                items = listOf(
-                                    DropdownItem(text = "二维码分享登录凭证", onClick = { showCredentialQr = true }),
-                                    DropdownItem(
-                                        text = "复制登录凭证到剪贴板",
-                                        onClick = {
-                                            exportType = "clipboard"
-                                            showExportWarning = true
-                                        }
-                                    ),
-                                    DropdownItem(
-                                        text = "将登录凭证导出为文件",
-                                        onClick = {
-                                            exportType = "file"
-                                            showExportWarning = true
-                                        }
-                                    )
-                                )
-                            )
-                        ) {
-                            Icon(
-                                imageVector = MiuixIcons.Share,
-                                contentDescription = "导出",
-                                tint = MiuixTheme.colorScheme.onSurface
-                            )
-                        }
+                        CredentialExportMenu(
+                            onShareQr = { showCredentialQr = true },
+                            onCopy = {
+                                val jsonCredentials = formatCookiesToJson(profileCookie())
+                                val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText("login_credentials", jsonCredentials))
+                                android.widget.Toast.makeText(context, "已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
+                            },
+                            onSaveFile = { fileSaverLauncher.launch("loginkey.json") },
+                        )
                     }
                 )
             }
@@ -435,48 +395,6 @@ fun ProfilePage(
             accountId = selectedAccountId
         ) { showCredentialQr = false }
 
-        // 导出警告对话框
-        OverlayDialog(
-            show = showExportWarning,
-            title = "警告",
-            summary = "登录凭证为极其重要的数据，其他人也可通过登录凭证登录此账号，请勿随意分享给他人。导出后，登录凭证将会有泄露的风险。",
-            onDismissRequest = { showExportWarning = false },
-            content = {
-                Column {
-                    TextButton(
-                        text = if (exportButtonEnabled) "已了解风险，继续导出" else "已了解风险，继续导出（${exportCountdown}）",
-                        onClick = {
-                            if (exportButtonEnabled) {
-                                showExportWarning = false
-                                if (exportType == "clipboard") {
-                                    val cookies = profileCookie()
-                                    val jsonCredentials = formatCookiesToJson(cookies)
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("login_credentials", jsonCredentials)
-                                    clipboard.setPrimaryClip(clip)
-                                    android.widget.Toast.makeText(context, "已复制到剪贴板", android.widget.Toast.LENGTH_SHORT).show()
-                                } else {
-                                    // 使用SAF文件选择器
-                                    fileSaverLauncher.launch("loginkey.json")
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth(),
-                        enabled = exportButtonEnabled,
-                        colors = ButtonDefaults.textButtonColors(
-                            color = if (exportButtonEnabled) MiuixTheme.colorScheme.error else MiuixTheme.colorScheme.surfaceVariant,
-                            textColor = if (exportButtonEnabled) MiuixTheme.colorScheme.onError else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                        ),
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    TextButton(
-                        text = "取消",
-                        onClick = { showExportWarning = false },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-            },
-        )
     }
 }
 

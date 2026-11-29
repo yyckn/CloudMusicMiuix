@@ -8,6 +8,7 @@ import java.util.Base64
 object UserCredentialLink {
     data class Payload(val platform: String, val credential: String)
     private const val MAX_PAYLOAD_BYTES = 2048
+    private val platforms = setOf("wy", "qq") + AdditionalCredentialShare.platforms.keys
 
     fun encode(platform: String, credential: String): String {
         validate(platform, credential)
@@ -20,7 +21,7 @@ object UserCredentialLink {
         val uri = URI(value)
         require(uri.scheme == "hypermusic" && uri.host == "user" && uri.userInfo == null && uri.port == -1 && uri.fragment == null) { "不是有效的用户数据二维码" }
         val platform = uri.rawPath?.removePrefix("/") ?: ""
-        require(uri.rawPath == "/$platform" && platform in setOf("wy", "qq")) { "不支持的音乐平台" }
+        require(uri.rawPath == "/$platform" && platform in platforms) { "不支持的音乐平台" }
         val query = uri.rawQuery ?: error("二维码缺少用户凭证")
         require(query.startsWith("data=") && query.count { it == '=' } == 1 && '&' !in query) { "二维码参数无效" }
         val encoded = query.removePrefix("data=")
@@ -33,7 +34,12 @@ object UserCredentialLink {
     }
 
     private fun validate(platform: String, credential: String) {
-        require(platform in setOf("wy", "qq") && credential.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) { "用户凭证无效" }
+        require(platform in platforms) { "不支持的音乐平台" }
+        require(credential.toByteArray(Charsets.UTF_8).size <= MAX_PAYLOAD_BYTES) { "凭证过长，请改用剪贴板或文件分享" }
+        if (platform in AdditionalCredentialShare.platforms) {
+            AdditionalCredentialShare.parse(platform, credential)
+            return
+        }
         val data = JsonParser.parseString(credential).asJsonObject
         fun text(key: String) = data.get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString.orEmpty()
         if (platform == "wy") {

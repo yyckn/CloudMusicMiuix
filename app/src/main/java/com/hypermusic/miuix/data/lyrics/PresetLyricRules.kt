@@ -157,6 +157,9 @@ internal object PresetLyricRules {
         Entry("default-extra-8", "制作人 Producer"),
         Entry("default-prefix-short-video-platform", "短视频平台.*"),
         Entry("default-prefix-hand-drum", "手鼓.*"),
+        Entry("default-prefix-operator", "运营方"),
+        Entry("default-prefix-production-assistance", "制作协力.*"),
+        Entry("default-prefix-vocal-producer", "配唱制作人.*"),
     )
 
     // 2. 开头（不要求冒号）
@@ -205,6 +208,7 @@ internal object PresetLyricRules {
     val anywhere = listOf(
         Entry("default-plain-30", "著作.*权利保留"),
         Entry("default-prohibit-adaptation", "禁止.*二创改编"),
+        Entry("default-humming-marker", """\(哼唱\)|（哼唱）"""),
     )
 
     // 5. 纯关键词（按字面在任意位置匹配，不要求冒号）
@@ -247,6 +251,8 @@ internal object PresetLyricRules {
         Entry("default-tencent-music", "腾讯音乐"),
         Entry("default-cover-license", "翻唱授权"),
         Entry("default-authorized-cover", "授权翻唱"),
+        Entry("default-cover-work", "翻唱作品"),
+        Entry("default-official-license", "正版授权"),
     )
 
     // 6. 带时长限制的关键词（maxDurationMs 单位为毫秒，包含上限）

@@ -26,7 +26,8 @@ data class Track(
     @SerializedName("qqSongId") private val legacyQqSongId: Long? = null,
     @SerializedName("bodianFreeSign") private val legacyBodianFreeSign: String? = null,
     @SerializedName("kugouHash") private val legacyKugouHash: String? = null,
-    @SerializedName("kugouAlbumAudioId") private val legacyKugouAlbumAudioId: String? = null
+    @SerializedName("kugouAlbumAudioId") private val legacyKugouAlbumAudioId: String? = null,
+    @Transient internal val qqSearchHighlights: QqSearchHighlights? = null,
 ) {
     val platform: TrackPlatformData
         get() = platformData ?: TrackPlatformData(
@@ -38,6 +39,8 @@ data class Track(
             kugouAlbumAudioId = legacyKugouAlbumAudioId.orEmpty()
         )
 }
+
+data class QqSearchHighlights(val title: List<IntRange>, val subtitle: List<IntRange>)
 
 data class Playlist(
     val id: String,

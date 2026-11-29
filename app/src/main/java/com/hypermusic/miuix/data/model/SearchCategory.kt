@@ -13,5 +13,7 @@ data class SearchEntity(
     val songCount: Long? = null,
     val playCount: Long? = null,
     val albumCount: Long? = null,
-    val date: String = ""
+    val date: String = "",
+    val titleMatches: List<IntRange> = emptyList(),
+    val creatorMatches: List<IntRange> = emptyList(),
 )

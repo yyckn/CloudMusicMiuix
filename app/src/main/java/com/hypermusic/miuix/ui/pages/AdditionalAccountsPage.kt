@@ -22,7 +22,11 @@ internal fun AdditionalAccountsPage(platform: MusicPlatform, onBack: () -> Unit,
     val playbackSelection = if (platform == MusicPlatform.BODIAN) SharedPlaybackAccounts.current(context, "bodian") else null
     var error by remember { mutableStateOf<String?>(null) }
     fun action(block: () -> Unit) { runCatching(block).onSuccess { onChanged() }.onFailure { error = it.message ?: "账号操作失败" } }
-    ManageAccountsPage(accounts = accounts.map { AccountInfo(it.id, it.nickname.ifBlank { it.id }, it.avatar) },
+    ManageAccountsPage(accounts = accounts.map {
+        val name = if (platform == MusicPlatform.QISHUI) qishuiAccountName(it.nickname, it.id)
+            else it.nickname.ifBlank { it.id }
+        AccountInfo(it.id, name, it.avatar)
+    },
         onBackClick = onBack, onAccountClick = onProfile, onLoginNewAccount = onLogin,
         onAccountSettingsChanged = onChanged,
         activeAccountId = store.dataId,

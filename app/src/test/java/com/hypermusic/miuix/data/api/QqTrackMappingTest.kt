@@ -26,4 +26,23 @@ class QqTrackMappingTest {
         assertEquals("003Qui1q2u1Zho", track.platform.qqMediaMid)
         assertEquals(269000L, track.duration)
     }
+
+    @Test fun searchTagsBecomeRangesInPlainTrackMetadata() {
+        val track = QqMusicApi.run {
+            JsonParser.parseString(
+                """{"mid":"test","name":"🎵<em>晴</em>天<EM>现场</EM>",
+                    "singer":[{"name":"周<em>杰伦</em>"},{"name":"<em>合唱</em>"}],
+                    "album":{"name":"叶<em>惠</em>美"}}""",
+            ).asJsonObject.toTrack(highlightSearchMatches = true)!!
+        }
+        assertEquals("🎵晴天现场", track.title)
+        assertEquals("周杰伦 / 合唱", track.artist)
+        assertEquals(listOf("周杰伦", "合唱"), track.artistNames)
+        assertEquals("叶惠美", track.album)
+        val matches = requireNotNull(track.qqSearchHighlights)
+        assertEquals(listOf("晴", "现场"), matches.title.map(track.title::substring))
+        val subtitle = "${track.artist} - ${track.album}"
+        assertEquals(listOf("杰伦", "合唱", "惠"), matches.subtitle.map(subtitle::substring))
+        assertFalse(com.google.gson.Gson().toJson(track).contains("qqSearchHighlights"))
+    }
 }

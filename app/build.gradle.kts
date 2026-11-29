@@ -11,8 +11,8 @@ android {
         applicationId = "com.hypermusic.miuix"
         minSdk = 33
         targetSdk = 36
-        versionCode = 72
-        versionName = "2.2.0-dev1"
+        versionCode = 73
+        versionName = "2.2.0-dev2"
 
         ndk {
             abiFilters += "arm64-v8a"
@@ -39,6 +39,13 @@ android {
                 "proguard-rules.pro"
             )
             signingConfig = signingConfigs.getByName("release")
+        }
+    }
+    packaging {
+        jniLibs {
+            // Compress native libraries in the APK. Android extracts them at install time.
+            useLegacyPackaging = true
+            excludes += setOf("**/libonnxruntime.so", "**/libonnxruntime4j_jni.so")
         }
     }
     compileOptions {

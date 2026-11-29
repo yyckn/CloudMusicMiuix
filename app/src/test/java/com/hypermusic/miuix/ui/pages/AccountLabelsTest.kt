@@ -29,4 +29,16 @@ class AccountLabelsTest {
         assertEquals(listOf("甲（微信）（ID：**5678）", "甲（微信）（ID：123）"), accountOptionLabels(listOf(
             account("995678", "甲", "微信登录"), account("123", "甲", "微信登录"))))
     }
+
+    @Test fun hiddenIdsUseAccountNumbersForDuplicateNames() {
+        assertEquals(listOf("甲（账号 1）", "甲（账号 2）", "乙"), accountOptionLabels(listOf(
+            account("cookie-first", "甲"), account("cookie-second", "甲"), account("cookie-third", "乙"),
+        ), showUserId = false))
+    }
+
+    @Test fun qishuiDoesNotUseInternalAccountIdAsNickname() {
+        assertEquals("汽水音乐账号", qishuiAccountName("", "cookie-first"))
+        assertEquals("汽水音乐账号", qishuiAccountName("cookie-first", "cookie-first"))
+        assertEquals("甲", qishuiAccountName("甲", "cookie-first"))
+    }
 }

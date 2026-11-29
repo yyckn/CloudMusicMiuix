@@ -78,6 +78,29 @@ internal class AdditionalAccounts(private val context: Context, val platform: Mu
         invalidate()
     }
 
+    fun importAccount(account: Account, replace: Boolean, enableMulti: Boolean) = synchronized(lock) {
+        val existing = accounts()
+        check(replace || enableMulti || !AccountImportPolicy.requiresChoice(existing.isNotEmpty(), enabled)) {
+            "请先选择账号导入方式"
+        }
+        val updated = AccountImportPolicy.merge(existing, account, replace, Account::id)
+        val previous = currentNative()
+        val playback = playbackId?.takeIf { id -> updated.any { it.id == id } } ?: account.id
+        val edit = prefs.edit().putString("accounts", encrypt(Gson().toJson(updated)))
+            .putString("data_id", account.id).putString("playback_id", playback)
+        if (enableMulti) edit.putBoolean("enabled", true)
+        restore(account)
+        if (!edit.commit()) {
+            if (previous != null) restore(previous) else {
+                val native = context.getSharedPreferences(nativeName, Context.MODE_PRIVATE).edit()
+                fields.forEach(native::remove)
+                native.commit()
+            }
+            error("保存账号失败")
+        }
+        invalidate()
+    }
+
     fun remove(id: String) = synchronized(lock) {
         val list = accounts().filterNot { it.id == id }
         val selected = dataId?.takeIf { old -> list.any { it.id == old } } ?: list.firstOrNull()?.id

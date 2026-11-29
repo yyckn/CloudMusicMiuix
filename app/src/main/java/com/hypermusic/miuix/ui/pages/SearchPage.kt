@@ -30,6 +30,8 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -280,6 +282,7 @@ fun SearchPage(
                         items(state.results) { track ->
                             SharedTrackRow(
                                 track = track,
+                                highlightSearchMatches = true,
                                 isPlaying = track.id == viewModel.playerState.currentTrack?.id && track.source == viewModel.playerState.currentTrack?.source,
                                 onClick = { viewModel.playTrackWithMode(track, state.results) },
                                 onMoreClick = { selectedTrack = track; showMore = true },
@@ -302,7 +305,12 @@ fun SearchPage(
                                 SearchCategory.ARTIST -> "共${entity.songCount?.toString() ?: "未知"}首歌曲，${entity.albumCount?.toString() ?: "未知"}张专辑"
                                 else -> ""
                             }
-                            SearchResultRow(entity.title, detail, entity.imageUrl, round = category == SearchCategory.ARTIST, onClick = {
+                            val creatorMatches = when (category) {
+                                SearchCategory.PLAYLIST, SearchCategory.ALBUM -> entity.creatorMatches
+                                else -> emptyList()
+                            }
+                            SearchResultRow(entity.title, detail, entity.imageUrl, round = category == SearchCategory.ARTIST,
+                                titleMatches = entity.titleMatches, summaryMatches = creatorMatches, onClick = {
                                 when (category) {
                                     SearchCategory.PLAYLIST -> onPlaylist(entity.id, entity.imageUrl, entity.title)
                                     SearchCategory.ALBUM -> if (platform in setOf(MusicPlatform.NETEASE, MusicPlatform.QQ, MusicPlatform.BODIAN, MusicPlatform.KUGOU, MusicPlatform.QISHUI)) entity.id.toLongOrNull()?.let { onAlbum(it, platform == MusicPlatform.QQ) }
@@ -548,7 +556,12 @@ fun SearchPage(
 
 @Composable
 private fun SearchResultRow(title: String, summary: String, image: String, round: Boolean = false, vip: Boolean = false,
-                            isPlaying: Boolean = false, onClick: () -> Unit, trailing: @Composable (() -> Unit)? = null) {
+                            isPlaying: Boolean = false, titleMatches: List<IntRange> = emptyList(),
+                            summaryMatches: List<IntRange> = emptyList(), onClick: () -> Unit,
+                            trailing: @Composable (() -> Unit)? = null) {
+    val primaryColor = MiuixTheme.colorScheme.primary
+    val titleText = remember(title, titleMatches, primaryColor) { highlightSearchText(title, titleMatches, primaryColor) }
+    val summaryText = remember(summary, summaryMatches, primaryColor) { highlightSearchText(summary, summaryMatches, primaryColor) }
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
         colors = CardDefaults.defaultColors(color = com.hypermusic.miuix.ui.components.songRowBackground(isPlaying)),
@@ -561,7 +574,7 @@ private fun SearchResultRow(title: String, summary: String, image: String, round
                 modifier = Modifier.size(48.dp).clip(if (round) CircleShape else RoundedCornerShape(8.dp)))
             Spacer(Modifier.width(12.dp))
         }, endActions = { trailing?.invoke() }) {
-            Text(title, fontSize = MiuixTheme.textStyles.headline1.fontSize, fontWeight = FontWeight.Medium,
+            Text(titleText, fontSize = MiuixTheme.textStyles.headline1.fontSize, fontWeight = FontWeight.Medium,
                 color = if (isPlaying) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (vip) {
@@ -569,9 +582,17 @@ private fun SearchResultRow(title: String, summary: String, image: String, round
                         modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(summary, style = MiuixTheme.textStyles.body2, color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                Text(summaryText, style = MiuixTheme.textStyles.body2, color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+    }
+}
+
+internal fun highlightSearchText(text: String, matches: List<IntRange>, color: Color) = buildAnnotatedString {
+    append(text)
+    val style = SpanStyle(color = color, fontWeight = FontWeight.Bold)
+    for (range in matches) {
+        addStyle(style, start = range.first, end = range.last + 1)
     }
 }

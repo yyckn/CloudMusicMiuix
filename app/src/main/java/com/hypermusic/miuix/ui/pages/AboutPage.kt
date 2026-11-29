@@ -584,4 +584,11 @@ private fun OpenSourceEntries(context: android.content.Context) {
             context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/chthollyphile/folia-major")))
         }
     )
+    ArrowPreference(
+        title = "AuraPlayer",
+        summary = "提供人声分离功能",
+        onClick = {
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/ColdP/AuraPlayer")))
+        }
+    )
 }

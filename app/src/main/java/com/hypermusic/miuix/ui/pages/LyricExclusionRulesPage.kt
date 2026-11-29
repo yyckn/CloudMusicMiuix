@@ -12,7 +12,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,14 +24,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,9 +53,9 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.MiuixScrollBehavior
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Switch
+import top.yukonga.miuix.kmp.basic.TabRow
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.basic.TextField
@@ -69,6 +71,9 @@ fun LyricExclusionRulesPage(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val blurBackdrop = rememberPageBlurBackdrop()
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    val defaultListState = rememberLazyListState()
+    val userListState = rememberLazyListState()
 
     var showDialog by remember { mutableStateOf(false) }
     var editingRuleId by remember { mutableStateOf<String?>(null) }
@@ -98,17 +103,26 @@ fun LyricExclusionRulesPage(
         modifier = modifier,
         topBar = {
             BlurredBar(backdrop = blurBackdrop) {
-                SmallTopAppBar(
-                    title = "歌词排除规则",
-                    color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                    scrollBehavior = scrollBehavior,
-                    defaultWindowInsetsPadding = false,
-                    navigationIcon = { PageBackButton(onClick = { onBackClick() }) }
-                )
+                Column {
+                    SmallTopAppBar(
+                        title = "歌词排除规则",
+                        color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                        scrollBehavior = scrollBehavior,
+                        defaultWindowInsetsPadding = false,
+                        navigationIcon = { PageBackButton(onClick = onBackClick) }
+                    )
+                    TabRow(
+                        tabs = listOf("默认规则", "用户规则"),
+                        selectedTabIndex = selectedTab,
+                        onTabSelected = { selectedTab = it },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
             }
         }
     ) { paddingValues ->
         LazyColumn(
+            state = if (selectedTab == 0) defaultListState else userListState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(top = pageViewportTopInset(paddingValues.calculateTopPadding()))
@@ -117,107 +131,101 @@ fun LyricExclusionRulesPage(
                 .pageLayerBackdrop(blurBackdrop),
             contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.None)
         ) {
-            item { Spacer(modifier = Modifier.height(12.dp)) }
-
-            // ---------------- 默认规则 ----------------
-            item { SmallTitle("默认规则") }
-
-            items(LyricExclusionRules.defaultRules, key = { it.id }) { rule ->
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 6.dp)
-                ) {
-                    BasicComponent(
-                        endActions = {
-                            Switch(
-                                checked = LyricExclusionRules.isDefaultRuleEnabled(rule.id),
-                                onCheckedChange = { checked ->
-                                    LyricExclusionRules.updateDefaultRuleEnabled(rule.id, checked)
-                                    onRulesChanged()
-                                }
-                            )
-                        }
+            if (selectedTab == 0) {
+                items(LyricExclusionRules.defaultRules, key = { it.id }) { rule ->
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 6.dp)
                     ) {
-                        RuleLabel(rule)
+                        BasicComponent(
+                            endActions = {
+                                Switch(
+                                    checked = LyricExclusionRules.isDefaultRuleEnabled(rule.id),
+                                    onCheckedChange = { checked ->
+                                        LyricExclusionRules.updateDefaultRuleEnabled(rule.id, checked)
+                                        onRulesChanged()
+                                    }
+                                )
+                            }
+                        ) {
+                            RuleLabel(rule)
+                        }
                     }
                 }
-            }
-
-            // ---------------- 用户规则 ----------------
-            item { SmallTitle("用户规则") }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp)
-                ) {
-                    Text(
-                        text = USER_RULE_HELP,
-                        modifier = Modifier.padding(16.dp),
-                        style = MiuixTheme.textStyles.body2,
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.75f)
-                    )
+            } else {
+                item {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        Text(
+                            text = USER_RULE_HELP,
+                            modifier = Modifier.padding(16.dp),
+                            style = MiuixTheme.textStyles.body2,
+                            color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.75f)
+                        )
+                    }
                 }
-            }
 
-            items(LyricExclusionRules.userRules, key = { it.id }) { rule ->
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 6.dp)
-                ) {
-                    BasicComponent(
-                        onClick = { openEditDialog(rule) },
-                        endActions = {
-                            IconButton(
-                                onClick = { openEditDialog(rule) }
-                            ) {
+                items(LyricExclusionRules.userRules, key = { it.id }) { rule ->
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 6.dp)
+                    ) {
+                        BasicComponent(
+                            onClick = { openEditDialog(rule) },
+                            endActions = {
+                                IconButton(
+                                    onClick = { openEditDialog(rule) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Edit,
+                                        contentDescription = "编辑",
+                                        tint = MiuixTheme.colorScheme.primary
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        LyricExclusionRules.removeUserRule(rule.id)
+                                        onRulesChanged()
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Delete,
+                                        contentDescription = "删除",
+                                        tint = MiuixTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                        ) {
+                            RuleLabel(rule)
+                        }
+                    }
+                }
+
+                item {
+                    Card(
+                        modifier = Modifier
+                            .padding(horizontal = 12.dp)
+                            .padding(bottom = 12.dp)
+                    ) {
+                        BasicComponent(
+                            title = "添加规则",
+                            summary = "支持关键词、歌曲信息、正则与自定义时长",
+                            onClick = { openAddDialog() },
+                            startAction = {
                                 Icon(
-                                    imageVector = Icons.Outlined.Edit,
-                                    contentDescription = "编辑",
+                                    imageVector = Icons.Filled.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.padding(end = 16.dp),
                                     tint = MiuixTheme.colorScheme.primary
                                 )
                             }
-                            IconButton(
-                                onClick = {
-                                    LyricExclusionRules.removeUserRule(rule.id)
-                                    onRulesChanged()
-                                }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Delete,
-                                    contentDescription = "删除",
-                                    tint = MiuixTheme.colorScheme.error
-                                )
-                            }
-                        }
-                    ) {
-                        RuleLabel(rule)
+                        )
                     }
-                }
-            }
-
-            item {
-                Card(
-                    modifier = Modifier
-                        .padding(horizontal = 12.dp)
-                        .padding(bottom = 12.dp)
-                ) {
-                    BasicComponent(
-                        title = "添加规则",
-                        summary = "支持关键词、歌曲信息、正则与自定义时长",
-                        onClick = { openAddDialog() },
-                        startAction = {
-                            Icon(
-                                imageVector = Icons.Filled.Add,
-                                contentDescription = null,
-                                modifier = Modifier.padding(end = 16.dp),
-                                tint = MiuixTheme.colorScheme.primary
-                            )
-                        }
-                    )
                 }
             }
         }

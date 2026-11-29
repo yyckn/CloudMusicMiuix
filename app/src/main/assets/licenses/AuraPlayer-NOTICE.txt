@@ -8,3 +8,9 @@ selection, compatible report fields, and merging local records with cloud histor
 The UI remains HyperMusic's Miuix implementation. Local listening measurements,
 cloud duration estimates, account isolation and durable cloud-event storage are
 implemented for HyperMusic's existing playback and persistence architecture.
+
+Vocal separation references AuraPlayer's Aura Sing and spatial runtime loader
+at revision ff00e1de6b0b99beb37b13e2ceea1ee771b2774c. HyperMusic uses the
+upstream model catalog and optional arm64 ONNX Runtime / Qualcomm QNN downloads.
+The Qualcomm runtime archive retains its own LICENSE.pdf and NOTICE.txt on
+installation.

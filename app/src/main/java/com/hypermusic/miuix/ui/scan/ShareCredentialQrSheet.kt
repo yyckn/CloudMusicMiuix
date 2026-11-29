@@ -13,6 +13,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
@@ -20,6 +21,7 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
 import com.hypermusic.miuix.data.api.NeteaseApi
+import com.hypermusic.miuix.data.api.AdditionalCredentialShare
 import com.hypermusic.miuix.data.api.QqMusicApi
 import com.hypermusic.miuix.data.api.UserCredentialLink
 import top.yukonga.miuix.kmp.basic.Icon
@@ -32,9 +34,12 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 @Composable
 fun ShareCredentialQrSheet(show: Boolean, platform: String, accountId: String? = null, onDismiss: () -> Unit) {
+    val context = LocalContext.current
     val bitmapResult = remember(show, platform, accountId) {
         if (!show) null else runCatching {
-            val credential = if (platform == "qq") QqMusicApi.exportCredential(accountId) ?: error("账号已退出") else {
+            val credential = if (platform in AdditionalCredentialShare.platforms) {
+                AdditionalCredentialShare.export(context, platform, accountId)
+            } else if (platform == "qq") QqMusicApi.exportCredential(accountId) ?: error("账号已退出") else {
                 val cookie = if (accountId == null) NeteaseApi.getCookie() else
                     NeteaseApi.getAccountCookie(accountId) ?: error("账号已退出")
                 val allowed = setOf("MUSIC_A_T", "MUSIC_R_T", "MUSIC_SNS", "MUSIC_U", "NMTID", "__csrf")
@@ -71,7 +76,7 @@ fun ShareCredentialQrSheet(show: Boolean, platform: String, accountId: String? =
                 Text("请在另一设备上打开此APP，然后点击“登录新账号”，点击“扫描用户数据二维码”。支持使用相机等系统级应用扫描此二维码。",
                     style = MiuixTheme.textStyles.footnote1,
                     color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.7f), textAlign = TextAlign.Center)
-            } else Text("无法生成二维码，请检查账号凭证是否有效。", color = MiuixTheme.colorScheme.error)
+            } else Text("无法生成二维码，请检查凭证，或改用剪贴板或文件分享。", color = MiuixTheme.colorScheme.error)
         }
     }
 }

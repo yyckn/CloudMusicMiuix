@@ -10,6 +10,8 @@ import androidx.compose.ui.unit.dp
 import com.google.gson.JsonParser
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.api.AccountImportPolicy
+import com.hypermusic.miuix.data.api.AdditionalAccounts
+import com.hypermusic.miuix.data.api.AdditionalCredentialShare
 import com.hypermusic.miuix.data.api.QqMusicApi
 import com.hypermusic.miuix.data.api.UserCredentialLink
 import kotlinx.coroutines.launch
@@ -19,12 +21,14 @@ import top.yukonga.miuix.kmp.basic.InfiniteProgressIndicator
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 
 object CredentialImportController {
-    var incoming by mutableStateOf<String?>(null)
+    internal class Incoming(val value: String, val platform: String? = null)
+    internal var incoming by mutableStateOf<Incoming?>(null)
         private set
     var completed by mutableStateOf<Pair<Long, String>?>(null)
         private set
     private var counter = 0L
-    fun submit(value: String) { incoming = value }
+    fun submit(value: String) { incoming = Incoming(value) }
+    internal fun submitCredential(platform: String, value: String) { incoming = Incoming(value, platform) }
     fun consume() { incoming = null }
     fun markCompleted(platform: String) { completed = ++counter to platform }
 }
@@ -46,6 +50,8 @@ fun CredentialImportHost() {
         scope.launch {
             val result = if (payload.platform == "qq") {
                 QqMusicApi.importCredential(payload.credential, replace, enableMulti)
+            } else if (payload.platform in AdditionalCredentialShare.platforms) {
+                AdditionalCredentialShare.importCredential(context, payload.platform, payload.credential, replace, enableMulti)
             } else runCatching {
                 val fields = JsonParser.parseString(payload.credential).asJsonObject
                 val cookie = fields.entrySet().joinToString("; ") { "${it.key}=${it.value.asString}" }
@@ -78,21 +84,40 @@ fun CredentialImportHost() {
             Toast.makeText(context, "请先处理当前导入请求", Toast.LENGTH_SHORT).show()
             return@LaunchedEffect
         }
-        val parsed = runCatching { UserCredentialLink.decode(input) }.getOrNull()
+        val parsed = runCatching {
+            if (input.platform == null) UserCredentialLink.decode(input.value)
+            else {
+                AdditionalCredentialShare.parse(input.platform, input.value)
+                UserCredentialLink.Payload(input.platform, input.value)
+            }
+        }.getOrNull()
         if (parsed == null) {
             Toast.makeText(context, "不是有效的 HyperMusic 用户数据二维码", Toast.LENGTH_LONG).show()
             return@LaunchedEffect
         }
         pending = parsed
-        val prefs = context.getSharedPreferences(if (parsed.platform == "qq") "qqmusic_prefs" else "netease_prefs", android.content.Context.MODE_PRIVATE)
-        val hasAccount = if (parsed.platform == "qq") QqMusicApi.accounts.isNotEmpty() || QqMusicApi.isLoggedIn()
-            else NeteaseApi.getAccounts().isNotEmpty() || NeteaseApi.isLoggedIn()
-        conflict = AccountImportPolicy.requiresChoice(hasAccount, prefs.getBoolean("multi_account_enabled", false))
+        val provider = AdditionalCredentialShare.platforms[parsed.platform]
+        conflict = if (provider != null) {
+            val accounts = AdditionalAccounts(context, provider)
+            AccountImportPolicy.requiresChoice(accounts.accounts().isNotEmpty(), accounts.enabled)
+        } else {
+            val qq = parsed.platform == "qq"
+            val prefs = context.getSharedPreferences(if (qq) "qqmusic_prefs" else "netease_prefs", android.content.Context.MODE_PRIVATE)
+            val hasAccount = if (qq) QqMusicApi.accounts.isNotEmpty() || QqMusicApi.isLoggedIn()
+                else NeteaseApi.getAccounts().isNotEmpty() || NeteaseApi.isLoggedIn()
+            AccountImportPolicy.requiresChoice(hasAccount, prefs.getBoolean("multi_account_enabled", false))
+        }
         error = null
         if (!conflict) execute(replace = false, enableMulti = false)
     }
     BackHandler(enabled = conflict || confirmingReplace || busy) { }
-    val platformName = if (pending?.platform == "qq") "QQ音乐" else "网易云音乐"
+    val platformName = when (pending?.platform) {
+        "qq" -> "QQ音乐"
+        "bodian" -> "波点音乐"
+        "kugou" -> "酷狗音乐"
+        "qishui" -> "汽水音乐"
+        else -> "网易云音乐"
+    }
     OverlayDialog(show = busy && !conflict, title = "正在导入账号", summary = "正在验证登录凭证，请稍候。",
         onDismissRequest = {}, content = { InfiniteProgressIndicator() })
     OverlayDialog(show = conflict, title = "是否继续导入",

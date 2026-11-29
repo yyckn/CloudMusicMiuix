@@ -69,6 +69,7 @@ fun LyricsLazyColumn(
     require(beyondBounds.value.isFinite() && beyondBounds >= 0.dp)
     val scope = rememberCoroutineScope()
     val content by rememberUpdatedState(itemContent)
+    var hasLookaheadPass by remember(state) { mutableStateOf(false) }
     val prefetch = remember(items, state) { LyricsItemPrefetch(LazyLayoutPrefetchState()) }
     DisposableEffect(prefetch, state) {
         state.onScrollPrefetch = prefetch::onScroll
@@ -171,6 +172,8 @@ fun LyricsLazyColumn(
                     require(constraints.hasBoundedHeight && constraints.hasBoundedWidth) {
                         "LyricsLazyColumn needs bounded width and height"
                     }
+                    if (isLookingAhead) hasLookaheadPass = true
+                    val usePlacementScroll = !Snapshot.withoutReadObservation { hasLookaheadPass }
                     state.recordMeasure()
                     val width = constraints.maxWidth
                     val height = constraints.maxHeight
@@ -241,8 +244,8 @@ fun LyricsLazyColumn(
                     state.chain.retain(startIndex, index)
                     state.retainedFirst = startIndex
                     state.retainedEnd = index
-                    val anchorCorrection =
-                        Snapshot.withoutReadObservation { state.position } - position
+                    val measuredPosition = Snapshot.withoutReadObservation { state.position }
+                    val anchorCorrection = measuredPosition - position
                     // Adjacent tops are prefix + measured extents: one tree lookup per range,
                     // rather than one lookup per item in each of three passes.
                     val positions = DoubleArray(measured.size)
@@ -271,22 +274,24 @@ fun LyricsLazyColumn(
                     val measuredEnd = index
                     val endTop = itemTop
                     val chainWasActive = state.chain.active
-                    state.tryPlacementScroll = {
-                        val current = state.position
-                        val first =
-                            state.heights.itemAt((current - top - buffer).coerceAtLeast(0.0))
-                        val covered =
-                            measuredEnd == items.size || top + endTop >= current + height + buffer
-                        if (
-                            state.items === items &&
-                                first == startIndex &&
-                                covered &&
-                                state.chain.active == chainWasActive
-                        ) {
-                            state.updateRange(top, bottom, height)
-                            true
-                        } else false
-                    }
+                    state.tryPlacementScroll = if (usePlacementScroll) {
+                        {
+                            val current = state.position
+                            val first =
+                                state.heights.itemAt((current - top - buffer).coerceAtLeast(0.0))
+                            val covered =
+                                measuredEnd == items.size || top + endTop >= current + height + buffer
+                            if (
+                                state.items === items &&
+                                    first == startIndex &&
+                                    covered &&
+                                    state.chain.active == chainWasActive
+                            ) {
+                                state.updateRange(top, bottom, height)
+                                true
+                            } else false
+                        }
+                    } else null
                     prefetch.measured(
                         startIndex,
                         measuredEnd,
@@ -296,7 +301,9 @@ fun LyricsLazyColumn(
                         height.toFloat(),
                     )
                     layout(width, height) {
-                        val current = state.position
+                        // Lookahead and approach can subcompose different slots. Remeasure both
+                        // passes on scroll so placement never reuses a recycled slot's Placeable.
+                        val current = if (usePlacementScroll) state.position else measuredPosition
                         for (i in measured.indices) measured[i].place(
                             left,
                             (positions[i] - current).roundToInt(),

@@ -9,6 +9,19 @@ class VocalSeparationBackendTest {
     private val providers = setOf(OrtProvider.WEBGPU, OrtProvider.NNAPI, OrtProvider.CPU)
 
     @Test
+    fun separationAccessUsesTheExplicitChipAllowlist() {
+        for (model in listOf("SM8750P", " sm8850-1-ad ", "SM8950", "SM8975")) {
+            assertEquals(model, VocalSeparationSupport.Recommended, VocalSeparationDevice.supportFor(model))
+        }
+        for (model in listOf("SM8475", "SM8550-AC", "SM8650", "SM8845", "SM8635", "SM8735")) {
+            assertEquals(model, VocalSeparationSupport.ConfirmationRequired, VocalSeparationDevice.supportFor(model))
+        }
+        for (model in listOf("SM8450", "SM8250", "SM7475", "SM7675", "SM87500", "MT6991", "unknown", "")) {
+            assertEquals(model, VocalSeparationSupport.Unsupported, VocalSeparationDevice.supportFor(model))
+        }
+    }
+
+    @Test
     fun supportedSocFamiliesTryWebGpuBeforeOtherBackends() {
         val models = listOf(
             "SM8475", "SM8550-AC", "SM8650", "SM8750P", " sm8850 ", "SM8845",

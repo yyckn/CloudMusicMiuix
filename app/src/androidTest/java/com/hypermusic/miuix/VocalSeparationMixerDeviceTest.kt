@@ -11,15 +11,19 @@ import com.hypermusic.miuix.data.audio.LoudnessMode
 import com.hypermusic.miuix.data.audio.SoundAudioProcessor
 import com.hypermusic.miuix.data.audio.SoundEffects
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationCache
+import com.hypermusic.miuix.data.audio.separation.VocalSeparationDevice
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationEngine
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationMix
+import com.hypermusic.miuix.data.audio.separation.VocalSeparationModelStore
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationStatus
+import com.hypermusic.miuix.data.audio.separation.VocalSeparationSupport
 import java.io.File
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -27,7 +31,47 @@ import org.junit.runner.RunWith
 @OptIn(UnstableApi::class)
 class VocalSeparationMixerDeviceTest {
     @Test
+    fun changingSongsResetsMixEvenWhenTheAudioSourceIsShared() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assumeTrue(context.packageName.endsWith(".platformtest"))
+        val engine = VocalSeparationEngine
+        engine.init(context)
+        val audioKey = "test:shared-audio"
+        val first = "test:first-song"
+        val second = "test:second-song"
+        val vocalsOnly = VocalSeparationMix(20)
+        fun select(song: String, url: String) {
+            engine.notifyTrackChanged(audioKey, song, "", "", url, playbackTrackKey = song)
+        }
+        try {
+            instrumentation.runOnMainSync {
+                select(first, "file:///original")
+                engine.setMix(first, vocalsOnly)
+                select(first, "file:///replacement")
+                assertEquals(vocalsOnly, engine.uiState.value.mix)
+
+                select(second, "file:///replacement")
+                assertEquals(VocalSeparationMix.ORIGINAL, engine.uiState.value.mix)
+                engine.setMix(first, vocalsOnly)
+                assertEquals(VocalSeparationMix.ORIGINAL, engine.uiState.value.mix)
+
+                engine.setMix(second, VocalSeparationMix(0))
+                select(first, "file:///original")
+                assertEquals(VocalSeparationMix.ORIGINAL, engine.uiState.value.mix)
+
+                engine.setMix(first, vocalsOnly)
+                engine.clearTrack()
+                assertEquals(VocalSeparationMix.ORIGINAL, engine.uiState.value.mix)
+            }
+        } finally {
+            instrumentation.runOnMainSync { engine.clearTrack() }
+        }
+    }
+
+    @Test
     fun mixesReadOnlyPcmAtItsMediaTimeAndAdjustsVocalVolume() {
+        assumeTrue(VocalSeparationDevice.support != VocalSeparationSupport.Unsupported)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val engine = VocalSeparationEngine
@@ -36,6 +80,10 @@ class VocalSeparationMixerDeviceTest {
         val previousEffects = AudioSettings.current
         val previousLoudness = AudioSettings.loudness
         val previousSeparation = engine.uiState.value
+        assumeTrue(
+            "The selected separation model must be downloaded on the test device",
+            VocalSeparationModelStore.isReady(previousSeparation.model, context),
+        )
         val trackKey = "test:${UUID.randomUUID()}"
         val sampleRate = VocalSeparationCache.SAMPLE_RATE
         val cache = VocalSeparationCache(context)
@@ -56,8 +104,8 @@ class VocalSeparationMixerDeviceTest {
                 AudioSettings.set(SoundEffects())
                 AudioSettings.updateLoudness(LoudnessMode.OFF)
                 engine.setEnabled(true)
-                engine.setMix(VocalSeparationMix(0))
                 engine.notifyTrackChanged(trackKey, "Mixer test", "", "", "file:///unused")
+                engine.setMix(trackKey, VocalSeparationMix(0))
             }
             assertTrue(engine.uiState.value.status is VocalSeparationStatus.Ready)
             processor.configure(AudioProcessor.AudioFormat(sampleRate, 2, C.ENCODING_PCM_16BIT))
@@ -69,10 +117,10 @@ class VocalSeparationMixerDeviceTest {
                 11 to 11600, 15 to 10000, 19 to 8400, 20 to 8000,
             )
             expectedByPosition.forEach { (position, expected) ->
-                instrumentation.runOnMainSync { engine.setMix(VocalSeparationMix(position)) }
+                instrumentation.runOnMainSync { engine.setMix(trackKey, VocalSeparationMix(position)) }
                 assertEquals("Slider position $position", expected, processReadOnlyPcm(processor, 1_050_000L))
             }
-            instrumentation.runOnMainSync { engine.setMix(VocalSeparationMix.ORIGINAL) }
+            instrumentation.runOnMainSync { engine.setMix(trackKey, VocalSeparationMix.ORIGINAL) }
             processor.flush()
             assertEquals(2000, processReadOnlyPcm(processor, 0L))
             assertEquals(1000, processReadOnlyPcm(processor, 2_000_000L))
@@ -81,7 +129,6 @@ class VocalSeparationMixerDeviceTest {
             instrumentation.runOnMainSync {
                 engine.clearTrack()
                 engine.setEnabled(previousSeparation.enabled)
-                engine.setMix(previousSeparation.mix)
                 AudioSettings.set(previousEffects)
                 AudioSettings.updateLoudness(previousLoudness)
             }

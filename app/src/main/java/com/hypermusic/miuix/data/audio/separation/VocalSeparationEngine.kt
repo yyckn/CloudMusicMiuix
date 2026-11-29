@@ -15,6 +15,7 @@ import kotlin.math.sign
 import kotlin.math.tanh
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
@@ -28,6 +29,7 @@ import kotlinx.coroutines.withContext
 sealed interface VocalSeparationStatus {
     data object Idle : VocalSeparationStatus
     data object MissingModel : VocalSeparationStatus
+    data object MissingRuntime : VocalSeparationStatus
     data class Preparing(val progress: Float, val stage: String) : VocalSeparationStatus
     data class Ready(val entry: VocalSeparationCacheEntry) : VocalSeparationStatus
     data class Failed(val message: String) : VocalSeparationStatus
@@ -62,7 +64,7 @@ object VocalSeparationEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val separatorMutex = Mutex()
     private var currentJob: Job? = null
-    private var lastPreparedKey = ""
+    private val deviceSupported get() = VocalSeparationDevice.support != VocalSeparationSupport.Unsupported
 
     private data class CurrentTrack(
         val key: String,
@@ -106,39 +108,47 @@ object VocalSeparationEngine {
             VocalSeparationModelStore.init(appContext)
             cache = VocalSeparationCache(appContext)
             val config = VocalSeparationSettings.value
-            activeMix = config.mix
             mutableUi.value = mutableUi.value.copy(
-                enabled = config.enabled,
+                enabled = config.enabled && deviceSupported,
                 model = config.model,
                 hardwareAcceleration = config.hardwareAcceleration,
-                mix = config.mix,
             )
             scope.launch {
                 VocalSeparationSettings.state.collect { value ->
                     val old = mutableUi.value
+                    val enabled = value.enabled && deviceSupported
                     mutableUi.value = old.copy(
-                        enabled = value.enabled,
+                        enabled = enabled,
                         model = value.model,
                         hardwareAcceleration = value.hardwareAcceleration,
-                        mix = value.mix,
                     )
-                    if (old.model != value.model || old.enabled != value.enabled) {
-                        refreshPreparation(force = true)
+                    if (old.model != value.model || old.enabled != enabled) {
+                        cancelPreparation()
+                        refreshPreparation()
                     }
                     syncAudioFlags()
                 }
             }
             scope.launch {
+                var onnxReady = VocalSeparationModelStore.isReady(VocalSeparationRuntime.ONNX, appContext)
                 VocalSeparationModelStore.states.collect { states ->
+                    val runtimeReady = states[VocalSeparationRuntime.ONNX.id] is VocalModelDownloadState.Ready
+                    val runtimeChanged = onnxReady != runtimeReady
+                    onnxReady = runtimeReady
                     val model = VocalSeparationSettings.value.model
                     if (states[model.id] is VocalModelDownloadState.Ready) {
-                        if (mutableUi.value.status is VocalSeparationStatus.MissingModel) {
-                            refreshPreparation(force = false)
+                        if (runtimeChanged || mutableUi.value.status == VocalSeparationStatus.MissingModel) {
+                            refreshPreparation()
                         }
                     } else {
-                        VocalSeparationModel.entries.firstOrNull {
+                        val replacement = VocalSeparationModel.entries.firstOrNull {
                             states[it.id] is VocalModelDownloadState.Ready
-                        }?.let(VocalSeparationSettings::setModel)
+                        }
+                        if (replacement != null) {
+                            VocalSeparationSettings.setModel(replacement)
+                        } else {
+                            refreshPreparation()
+                        }
                     }
                 }
             }
@@ -151,7 +161,7 @@ object VocalSeparationEngine {
     }
 
     fun setEnabled(enabled: Boolean) {
-        VocalSeparationSettings.setEnabled(enabled)
+        VocalSeparationSettings.setEnabled(enabled && deviceSupported)
     }
 
     fun setModel(model: VocalSeparationModel) {
@@ -162,10 +172,11 @@ object VocalSeparationEngine {
         VocalSeparationSettings.setHardwareAcceleration(enabled)
     }
 
-    fun setMix(mix: VocalSeparationMix) {
-        VocalSeparationSettings.setMix(mix)
+    fun setMix(playbackTrackKey: String, mix: VocalSeparationMix) {
+        val ui = mutableUi.value
+        if (playbackTrackKey.isBlank() || ui.trackKey != playbackTrackKey) return
         activeMix = mix
-        mutableUi.value = mutableUi.value.copy(mix = mix)
+        mutableUi.value = ui.copy(mix = mix)
     }
 
     fun notifyTrackChanged(
@@ -176,41 +187,40 @@ object VocalSeparationEngine {
         sourceUrl: String,
         cacheKey: String? = null,
         headers: Map<String, String> = emptyMap(),
+        playbackTrackKey: String = trackKey,
     ) {
         if (context == null) return
         val track = CurrentTrack(trackKey, title, artist, album, sourceUrl, cacheKey, headers)
-        val changed = currentTrack?.key != trackKey || currentTrack?.sourceUrl != sourceUrl ||
+        val songChanged = mutableUi.value.trackKey != playbackTrackKey
+        val changed = songChanged || currentTrack?.key != trackKey || currentTrack?.sourceUrl != sourceUrl ||
             currentTrack?.cacheKey != cacheKey
         if (changed) {
-            currentJob?.cancel()
-            currentJob = null
-            lastPreparedKey = ""
+            cancelPreparation()
             clearAudioEntry()
         }
+        if (songChanged) activeMix = VocalSeparationMix.ORIGINAL
         currentTrack = track
         mutableUi.value = mutableUi.value.copy(
-            trackKey = trackKey,
+            trackKey = playbackTrackKey,
             trackTitle = title,
             trackArtist = artist,
             sourceAvailable = sourceUrl.isNotBlank(),
+            mix = activeMix,
         )
-        if (changed) refreshPreparation(force = false)
+        if (changed) refreshPreparation()
     }
 
     fun clearTrack() {
-        currentJob?.cancel()
-        currentJob = null
-        lastPreparedKey = ""
         currentTrack = null
-        clearAudioEntry()
+        activeMix = VocalSeparationMix.ORIGINAL
         mutableUi.value = mutableUi.value.copy(
             trackKey = "",
             trackTitle = "",
             trackArtist = "",
             sourceAvailable = false,
-            status = VocalSeparationStatus.Idle,
+            mix = VocalSeparationMix.ORIGINAL,
         )
-        syncAudioFlags()
+        refreshPreparation()
     }
 
     fun onSinkFlush() {
@@ -218,15 +228,14 @@ object VocalSeparationEngine {
         stemMixWeight = 0f
     }
 
-    fun retry() {
-        lastPreparedKey = ""
-        refreshPreparation(force = true)
+    fun startSeparation() {
+        refreshPreparation(startRequested = true)
     }
 
-    fun refreshModels() {
-        VocalSeparationModelStore.refresh()
-        lastPreparedKey = ""
-        refreshPreparation(force = true)
+    suspend fun deleteResource(resource: VocalSeparationResource) {
+        separatorMutex.withLock {
+            withContext(Dispatchers.IO) { VocalSeparationModelStore.delete(resource) }
+        }
     }
 
     fun listCacheEntries(): List<VocalSeparationCacheEntry> = cache?.listEntries() ?: emptyList()
@@ -242,7 +251,6 @@ object VocalSeparationEngine {
         }
         if (activeEntry?.id in deleted) {
             clearAudioEntry()
-            lastPreparedKey = ""
             mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.Idle)
             syncAudioFlags()
         }
@@ -250,9 +258,7 @@ object VocalSeparationEngine {
     }
 
     suspend fun clearCache(): Boolean {
-        currentJob?.cancel()
-        currentJob = null
-        lastPreparedKey = ""
+        cancelPreparation()
         clearAudioEntry()
         mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.Idle)
         syncAudioFlags()
@@ -261,25 +267,38 @@ object VocalSeparationEngine {
         }
     }
 
-    private fun refreshPreparation(force: Boolean) {
+    private fun cancelPreparation() {
+        currentJob?.cancel()
+        currentJob = null
+    }
+
+    private fun refreshPreparation(startRequested: Boolean = false) {
         val cfg = VocalSeparationSettings.value
         val track = currentTrack
-        if (!cfg.enabled || track == null || track.sourceUrl.isBlank()) {
-            currentJob?.cancel()
-            currentJob = null
-            lastPreparedKey = ""
+        val appContext = context ?: return
+        val enabled = cfg.enabled && deviceSupported
+        if (!enabled) {
+            cancelPreparation()
             clearAudioEntry()
-            mutableUi.value = mutableUi.value.copy(
-                status = if (!cfg.enabled) VocalSeparationStatus.Idle else VocalSeparationStatus.MissingModel,
-            )
+            mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.Idle)
             syncAudioFlags()
             return
         }
 
+        val missingModel = !VocalSeparationModelStore.isReady(cfg.model, appContext)
+        if (missingModel || track == null) {
+            cancelPreparation()
+            clearAudioEntry()
+            mutableUi.value = mutableUi.value.copy(
+                status = if (missingModel) VocalSeparationStatus.MissingModel else VocalSeparationStatus.Idle,
+            )
+            syncAudioFlags()
+            return
+        }
+        if (currentJob?.isActive == true) return
+
         val cached = cache?.findEntry(track.key, cfg.model.id)
         if (cached != null) {
-            currentJob?.cancel()
-            currentJob = null
             attachEntry(cached)
             mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.Ready(cached))
             syncAudioFlags()
@@ -287,24 +306,22 @@ object VocalSeparationEngine {
         }
 
         clearAudioEntry()
-        val appContext = context ?: return
-        if (!VocalSeparationModelStore.isReady(cfg.model, appContext)) {
-            currentJob?.cancel()
-            currentJob = null
-            mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.MissingModel)
+        if (!VocalSeparationModelStore.isReady(VocalSeparationRuntime.ONNX, appContext)) {
+            mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.MissingRuntime)
+            syncAudioFlags()
+            return
+        }
+        if (!startRequested || track.sourceUrl.isBlank()) {
+            mutableUi.value = mutableUi.value.copy(status = VocalSeparationStatus.Idle)
             syncAudioFlags()
             return
         }
 
-        val jobKey = "${track.key}|${cfg.model.id}|${track.cacheKey}|${track.sourceUrl}"
-        if (!force && currentJob?.isActive == true && lastPreparedKey == jobKey) return
-        lastPreparedKey = jobKey
-        currentJob?.cancel()
         mutableUi.value = mutableUi.value.copy(
             status = VocalSeparationStatus.Preparing(0f, "准备分离"),
         )
         syncAudioFlags()
-        currentJob = scope.launch {
+        currentJob = scope.launch(start = CoroutineStart.LAZY) {
             val job = coroutineContext[Job]
             try {
                 val entry = separatorMutex.withLock {
@@ -356,6 +373,7 @@ object VocalSeparationEngine {
                 }
             }
         }
+        currentJob?.start()
     }
 
     private fun attachEntry(entry: VocalSeparationCacheEntry) {

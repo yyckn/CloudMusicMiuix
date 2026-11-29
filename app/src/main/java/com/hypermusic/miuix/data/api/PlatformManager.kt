@@ -4,6 +4,8 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 
 enum class MusicPlatform(val storageKey: String, val trackSource: String) {
     NETEASE("netease", "netease"),
@@ -21,17 +23,25 @@ enum class MusicPlatform(val storageKey: String, val trackSource: String) {
 object PlatformManager {
     var current by mutableStateOf(MusicPlatform.NETEASE)
         private set
+    private val selectedPlatform = MutableStateFlow(current)
+    internal val selection = selectedPlatform.asStateFlow()
     private var context: Context? = null
 
     fun init(context: Context) {
         this.context = context.applicationContext
-        current = MusicPlatform.fromStorageKey(context.getSharedPreferences("music_platform", Context.MODE_PRIVATE)
+        val platform = MusicPlatform.fromStorageKey(context.getSharedPreferences("music_platform", Context.MODE_PRIVATE)
                 .getString("current", "netease")) ?: MusicPlatform.NETEASE
+        updateCurrent(platform)
     }
 
     fun select(platform: MusicPlatform) {
-        current = platform
         context?.getSharedPreferences("music_platform", Context.MODE_PRIVATE)?.edit()
             ?.putString("current", platform.storageKey)?.apply()
+        updateCurrent(platform)
+    }
+
+    private fun updateCurrent(platform: MusicPlatform) {
+        current = platform
+        selectedPlatform.value = platform
     }
 }

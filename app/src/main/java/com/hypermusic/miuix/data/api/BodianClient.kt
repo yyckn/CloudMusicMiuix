@@ -28,7 +28,8 @@ internal class BodianClient(context: Context, private val client: OkHttpClient =
     }
 
     fun call(path: String, parameters: Map<String, String> = emptyMap(), signed: Boolean = false, anonymous: Boolean = false,
-             body: String? = null, method: String = "GET", lyric: Boolean = false): JsonObject {
+             body: String? = null, method: String = "GET", lyric: Boolean = false,
+             accountOverride: Pair<String, String>? = null): JsonObject {
         require(path.startsWith('/') && !path.contains(".."))
         require(method == "GET" || method == "POST")
         val selected = if (playback && !anonymous) {
@@ -36,8 +37,8 @@ internal class BodianClient(context: Context, private val client: OkHttpClient =
             if (playbackAccountIdOverride != null) accounts.accounts().firstOrNull { it.id == playbackAccountIdOverride }
                 ?: error("播放账号已移除，请重新选择") else accounts.playbackAccount()
         } else null
-        val uid = if (anonymous) "-1" else if (playback) selected?.id ?: "-1" else prefs.getString("uid", "-1").orEmpty()
-        val token = if (anonymous) "" else if (playback) selected?.values?.get("token").orEmpty() else prefs.getString("token", "").orEmpty()
+        val uid = accountOverride?.first ?: if (anonymous) "-1" else if (playback) selected?.id ?: "-1" else prefs.getString("uid", "-1").orEmpty()
+        val token = accountOverride?.second ?: if (anonymous) "" else if (playback) selected?.values?.get("token").orEmpty() else prefs.getString("token", "").orEmpty()
         val query = LinkedHashMap(parameters).apply { put("uid", uid); put("token", token) }
         if (signed) {
             query["timestamp"] = System.currentTimeMillis().toString()

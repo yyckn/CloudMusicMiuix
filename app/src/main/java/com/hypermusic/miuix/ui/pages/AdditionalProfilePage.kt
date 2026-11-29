@@ -1,5 +1,12 @@
 package com.hypermusic.miuix.ui.pages
 import com.hypermusic.miuix.ui.components.PageBackButton
+import android.content.ClipData
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.os.PersistableBundle
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -21,6 +28,10 @@ import com.hypermusic.miuix.data.api.*
 import com.hypermusic.miuix.ui.FeedBottomPads
 import com.hypermusic.miuix.ui.components.*
 import com.hypermusic.miuix.ui.navigation.BackHandler
+import com.hypermusic.miuix.ui.scan.ShareCredentialQrSheet
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -33,8 +44,34 @@ internal fun AdditionalProfilePage(platform: MusicPlatform, selectedAccountId: S
     val store = remember(platform) { AdditionalAccounts(context, platform) }
     val revision = AdditionalAccounts.revision.intValue
     val account = remember(platform, selectedAccountId, revision) { store.accounts().firstOrNull { it.id == (selectedAccountId ?: store.dataId) } }
+    val displayName = account?.let {
+        if (platform == MusicPlatform.QISHUI) qishuiAccountName(it.nickname, it.id)
+        else it.nickname.ifBlank { it.id }
+    }
     var confirm by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var showCredentialQr by remember { mutableStateOf(false) }
+    var pendingExport by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val fileSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        val credential = pendingExport
+        pendingExport = null
+        if (uri != null && credential != null) {
+            scope.launch {
+                val saved = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val output = context.contentResolver.openOutputStream(uri) ?: error("无法打开文件")
+                        output.use { it.write(credential.toByteArray(Charsets.UTF_8)) }
+                    }.isSuccess
+                }
+                Toast.makeText(context, if (saved) "保存成功" else "无法保存登录凭证", Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+    fun export(action: (String) -> Unit) {
+        runCatching { action(AdditionalCredentialShare.export(context, platform.trackSource, account?.id)) }
+            .onFailure { error = "无法导出登录凭证，请确认账号仍已登录" }
+    }
     val behavior = MiuixScrollBehavior()
     val backdrop = rememberPageBlurBackdrop()
     val platformName = when (platform) { MusicPlatform.BODIAN -> "波点音乐"; MusicPlatform.KUGOU -> "酷狗音乐"; else -> "汽水音乐" }
@@ -43,7 +80,28 @@ internal fun AdditionalProfilePage(platform: MusicPlatform, selectedAccountId: S
         BlurredBar(backdrop) {
             TopAppBar(title = "我的资料", largeTitle = "我的资料", scrollBehavior = behavior,
                 color = if (backdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                navigationIcon = { PageBackButton(onClick = onBack) })
+                navigationIcon = { PageBackButton(onClick = onBack) },
+                actions = {
+                    if (account != null) CredentialExportMenu(
+                        onShareQr = { showCredentialQr = true },
+                        onCopy = {
+                            export { credential ->
+                                val clip = ClipData.newPlainText("login_credentials", credential)
+                                clip.description.extras = PersistableBundle().apply {
+                                    putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+                                }
+                                context.getSystemService(ClipboardManager::class.java).setPrimaryClip(clip)
+                                Toast.makeText(context, "已复制到剪贴板", Toast.LENGTH_SHORT).show()
+                            }
+                        },
+                        onSaveFile = {
+                            export { credential ->
+                                pendingExport = credential
+                                fileSaver.launch("${platform.trackSource}-loginkey.json")
+                            }
+                        },
+                    )
+                })
         }
     }) { padding ->
         LazyColumn(Modifier.fillMaxSize().padding(top = pageViewportTopInset(padding.calculateTopPadding()))
@@ -53,23 +111,15 @@ internal fun AdditionalProfilePage(platform: MusicPlatform, selectedAccountId: S
                 Column(Modifier.fillMaxWidth().padding(vertical = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     AsyncImage(account?.avatar, "头像", Modifier.size(80.dp).clip(CircleShape), contentScale = ContentScale.Crop)
                     Spacer(Modifier.height(12.dp))
-                    Text(account?.nickname?.ifBlank { account.id } ?: "账号已退出", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    Spacer(Modifier.height(6.dp))
-                    AccountLoginTag(platformName)
+                    Text(displayName ?: "账号已退出", fontSize = 20.sp, fontWeight = FontWeight.Bold)
                 }
             }
             if (account != null) {
                 item { SmallTitle("基本信息") }
                 item {
                     Card(Modifier.padding(horizontal = 12.dp)) {
-                        BasicComponent(title = "用户ID", summary = account.id)
-                        BasicComponent(title = "昵称", summary = account.nickname.ifBlank { account.id })
-                        BasicComponent(title = "音乐平台", summary = platformName)
-                        BasicComponent(title = "获取数据账号", summary = if (account.id == store.dataId) "当前使用" else "未使用")
-                        val playback = if (platform == MusicPlatform.BODIAN) SharedPlaybackAccounts.current(context, "bodian")?.let {
-                            it.source == "bodian" && it.id == account.id
-                        } == true else account.id == store.playbackId
-                        BasicComponent(title = "播放歌曲账号", summary = if (playback) "当前使用" else "未使用")
+                        if (platform != MusicPlatform.QISHUI) BasicComponent(title = "用户ID", summary = account.id)
+                        BasicComponent(title = "昵称", summary = displayName.orEmpty())
                         if (platform == MusicPlatform.QISHUI) {
                             val expires = remember(account) { runCatching { account.values["session"]?.let { QishuiSessionStore(context).decode(it).expiresAt } }.getOrNull() }
                             if (expires != null && expires > 0) BasicComponent(title = "登录凭据有效期", summary =
@@ -84,6 +134,7 @@ internal fun AdditionalProfilePage(platform: MusicPlatform, selectedAccountId: S
             }
         }
     }
+    ShareCredentialQrSheet(showCredentialQr, platform.trackSource, account?.id) { showCredentialQr = false }
     OverlayDialog(show = confirm, title = "退出账号", summary = "确定退出此${platformName}账号吗？", onDismissRequest = {}) {
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             TextButton("取消", modifier = Modifier.fillMaxWidth(), onClick = { confirm = false })
