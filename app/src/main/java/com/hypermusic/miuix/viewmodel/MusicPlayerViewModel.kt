@@ -20,6 +20,7 @@ import androidx.lifecycle.viewModelScope
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.api.QqMusicApi
 import com.hypermusic.miuix.data.api.SharedPlaybackAccounts
+import com.hypermusic.miuix.data.api.SharedSongLink
 import com.hypermusic.miuix.data.api.PlatformManager
 import com.hypermusic.miuix.data.api.MusicPlatform
 import com.hypermusic.miuix.data.model.Playlist
@@ -39,10 +40,13 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
     val listeningHistorySession = com.hypermusic.miuix.ui.pages.ListeningHistorySession()
@@ -1494,6 +1498,34 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 _toastMessage.trySend(error.message ?: "获取推荐歌曲失败，请稍后重试")
             })
         }
+    }
+
+    internal suspend fun playSharedSong(text: String): Boolean {
+        val track = try {
+            SharedSongLink.resolve(getApplication(), text)
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            _toastMessage.trySend(error.message ?: "无法解析单曲链接")
+            return false
+        }
+        currentCoroutineContext().ensureActive()
+        val platform = MusicPlatform.fromTrackSource(track.source) ?: return false
+        val ready = withTimeoutOrNull(15_000) {
+            initialPlaybackReady.await()
+            PlatformManager.select(platform)
+            while (PlatformManager.current == platform &&
+                (playbackPlatform != platform || pendingPlatformRestore != null || mediaPlaybackService == null)) delay(50)
+            PlatformManager.current == platform
+        }
+        if (ready != true) {
+            if (ready == null) _toastMessage.trySend("播放器尚未就绪，请重试")
+            return false
+        }
+        // Discard any paused audio preparation launched while restoring the platform's last song.
+        playbackGeneration++
+        playTrackWithMode(track, listOf(track))
+        return true
     }
 
     fun shufflePlaylist(playlist: List<Track>, fromAlbum: Boolean = false) {

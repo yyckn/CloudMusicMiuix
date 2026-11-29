@@ -614,6 +614,17 @@ object QqMusicApi {
         return result.getAsJsonObject("data") ?: error("QQ音乐响应数据缺失")
     }
 
+    internal suspend fun getSharedSong(id: String): Track = withContext(Dispatchers.IO) {
+        val numericId = id.toLongOrNull()
+        val params = JsonObject().apply {
+            if (numericId != null) addProperty("song_id", numericId) else addProperty("song_mid", id)
+        }
+        request("music.pf_song_detail_svr", "get_song_detail_yqq", params, auth = null, web = true)
+            .getAsJsonObject("track_info")?.toTrack()
+            ?.takeIf { if (numericId != null) it.platform.qqSongId == numericId else it.id == id }
+            ?: error("QQ音乐未返回该歌曲")
+    }
+
     data class TopChart(val id: Int, val title: String, val cover: String = "", val updateDate: String = "")
 
     val featuredTopCharts = listOf(

@@ -63,6 +63,117 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="hypermusic" android:host="sound" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="music.163.com" android:path="/" />
+                <data android:host="music.163.com" android:path="/song" />
+                <data android:host="music.163.com" android:pathPrefix="/song/" />
+                <data android:host="music.163.com" android:pathPrefix="/m/song" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="y.music.163.com" android:path="/" />
+                <data android:host="y.music.163.com" android:path="/song" />
+                <data android:host="y.music.163.com" android:pathPrefix="/song/" />
+                <data android:host="y.music.163.com" android:pathPrefix="/m/song" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="163cn.tv" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="y.qq.com" android:pathPrefix="/n/ryqq/songDetail/" />
+                <data android:host="y.qq.com" android:pathPrefix="/n/yqq/song/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="i.y.qq.com" android:path="/v8/playsong.html" />
+                <data android:host="i.y.qq.com" android:path="/n2/m/share/details/song.html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="c.y.qq.com" android:pathPrefix="/base/fcgi-bin/" />
+                <data android:host="c6.y.qq.com" android:pathPrefix="/base/fcgi-bin/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="www.kugou.com" android:pathPrefix="/mixsong/" />
+                <data android:host="m.kugou.com" android:pathPrefix="/kgmixsong/" />
+                <data android:host="m.kugou.com" android:path="/share/song.html" />
+                <data android:host="m3ws.kugou.com" android:path="/share/song.html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="t1.kugou.com" android:path="/song.html" />
+                <data android:host="t3.kugou.com" android:path="/song.html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="qishui.com" android:pathPrefix="/track/" />
+                <data android:host="www.qishui.com" android:pathPrefix="/track/" />
+                <data android:host="qishui.com" android:pathPrefix="/s/" />
+                <data android:host="www.qishui.com" android:pathPrefix="/s/" />
+                <data android:host="qishui.douyin.com" android:pathPrefix="/s/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="music.douyin.com" android:path="/qishui/share/track" />
+                <data android:host="music.douyin.com" android:path="/qishui/share/track/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:scheme="http" />
+                <data android:host="h5app.kuwo.cn" android:path="/m/bodian/playMusic.html" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
         <activity android:name=".ui.scan.QrScannerActivity" android:exported="false" />
 

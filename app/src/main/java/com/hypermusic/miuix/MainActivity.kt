@@ -161,6 +161,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 
 class MainActivity : ComponentActivity() {
     private var pendingDailyShortcut by mutableIntStateOf(0)
+    private var pendingSharedSong by mutableStateOf<String?>(null)
     private var platformBeforeOobe: com.hypermusic.miuix.data.api.MusicPlatform? = null
 
     private fun handleDailyShortcut(intent: Intent?) {
@@ -170,7 +171,7 @@ class MainActivity : ComponentActivity() {
         }
     }
     private fun handleCredentialIntent(intent: Intent?) {
-        if (intent?.action == Intent.ACTION_VIEW) {
+        if (intent?.action == Intent.ACTION_VIEW && intent.data?.scheme == "hypermusic") {
             intent.dataString?.let { value ->
                 if (intent.data?.host == "sound") {
                     runCatching {
@@ -185,18 +186,32 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleSharedSongIntent(intent: Intent?) {
+        val text = when (intent?.action) {
+            Intent.ACTION_VIEW -> intent.data?.takeIf { it.scheme in setOf("https", "http") }?.toString()
+            Intent.ACTION_SEND -> intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()
+            else -> null
+        } ?: return
+        pendingSharedSong = text.take(16_384)
+        intent?.data = null
+        intent?.removeExtra(Intent.EXTRA_TEXT)
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCredentialIntent(intent)
         handleDailyShortcut(intent)
+        handleSharedSongIntent(intent)
     }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        pendingSharedSong = savedInstanceState?.getString("pending_shared_song")
         handleCredentialIntent(intent)
         handleDailyShortcut(intent)
+        handleSharedSongIntent(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -216,6 +231,8 @@ class MainActivity : ComponentActivity() {
                     val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
                     MainScreen(windowSizeClass, pendingDailyShortcut,
                         onDailyShortcutConsumed = { pendingDailyShortcut = 0 },
+                        sharedSong = pendingSharedSong,
+                        onSharedSongConsumed = { pendingSharedSong = null },
                         platformBeforeOobe = platformBeforeOobe,
                         onOobePlatformReconciled = { platformBeforeOobe = null },
                         onOpenOobe = {
@@ -229,6 +246,11 @@ class MainActivity : ComponentActivity() {
             }
         }
     }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString("pending_shared_song", pendingSharedSong)
+    }
 }
 
 @Composable
@@ -236,6 +258,8 @@ fun MainScreen(
     windowSizeClass: WindowSizeClass,
     dailyShortcutRequest: Int = 0,
     onDailyShortcutConsumed: () -> Unit = {},
+    sharedSong: String? = null,
+    onSharedSongConsumed: () -> Unit = {},
     platformBeforeOobe: com.hypermusic.miuix.data.api.MusicPlatform? = null,
     onOobePlatformReconciled: () -> Unit = {},
     onOpenOobe: () -> Unit = {},
@@ -273,6 +297,19 @@ fun MainScreen(
     var profileVersion by remember { mutableIntStateOf(0) } // 用于触发UI刷新
     var showPlaylistSheet by remember { mutableStateOf(false) }
     var showPlayerPage by remember { mutableStateOf(false) }
+    LaunchedEffect(sharedSong) {
+        if (sharedSong == null) return@LaunchedEffect
+        val previous = com.hypermusic.miuix.data.api.PlatformManager.current
+        if (viewModel.playSharedSong(sharedSong)) {
+            if (previous != com.hypermusic.miuix.data.api.PlatformManager.current) {
+                screenStack = emptyList()
+                currentScreen = Screen.Main
+            }
+            showPlaylistSheet = false
+            showPlayerPage = true
+        }
+        onSharedSongConsumed()
+    }
     com.hypermusic.miuix.ui.components.PlayerImmersiveMode(showPlayerPage && ThemeSettings.playerImmersiveMode)
     var returnToPlayerFromSound by remember { mutableStateOf(false) }
     var returnToPlayerFromVocalSeparation by remember { mutableStateOf(false) }
