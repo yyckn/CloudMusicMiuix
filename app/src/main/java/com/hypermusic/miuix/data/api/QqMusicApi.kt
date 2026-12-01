@@ -778,10 +778,41 @@ object QqMusicApi {
         }
     }
 
+    private fun createdPlaylists(auth: Credential): JsonObject = request(
+        "music.musicasset.PlaylistBaseRead", "GetPlaylistByUin",
+        JsonObject().apply { addProperty("uin", auth.musicId) }, auth,
+    )
+
+    internal suspend fun editablePlaylists(track: Track): List<TrackPlaylistTarget> = withContext(Dispatchers.IO) {
+        val auth = credential ?: error("请先登录QQ音乐")
+        val created = createdPlaylists(auth)
+        val deleted = created.getAsJsonArray("v_delTid")?.map { it.asString }?.toSet().orEmpty()
+        created.getAsJsonArray("v_playlist")?.mapNotNull { item ->
+            val list = item.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val tid = list.text("tid").ifBlank { list.text("id") }.ifBlank { list.text("dissid") }.toLongOrNull() ?: 0L
+            val dir = list.text("dirid").ifBlank { list.text("dirId") }.toIntOrNull() ?: 0
+            val title = list.text("title").ifBlank { list.text("dirName") }.ifBlank { list.text("name") }
+            if ((tid <= 0L && dir <= 0) || dir == 201 || tid.toString() in deleted || title.endsWith("的每日30首") ||
+                list.text("invalid") in setOf("1", "true") || title == "歌单已删除") return@mapNotNull null
+            TrackPlaylistTarget(
+                id = if (tid > 0) tid.toString() else "qqdir:$dir",
+                title = title,
+                cover = list.text("picurl").ifBlank { list.text("picUrl") }.replace("http://", "https://"),
+                count = list.text("songNum").ifBlank { list.text("songnum") }.toLongOrNull(),
+            ) {
+                withContext(Dispatchers.IO) {
+                    val current = credential
+                    check(current != null && current.musicId == auth.musicId) { "QQ音乐账号已切换，请重试" }
+                    writePlaylistSong(track, dir, tid, add = true, auth = current)
+                }
+            }
+        }.orEmpty().distinctBy { it.id }
+    }
+
     suspend fun getUserPlaylists(): Result<List<RecommendPlaylist>> = withContext(Dispatchers.IO) {
         runCatching {
             val auth = credential ?: error("请先登录QQ音乐")
-            val created = request("music.musicasset.PlaylistBaseRead", "GetPlaylistByUin", JsonObject().apply { addProperty("uin", auth.musicId) }, auth)
+            val created = createdPlaylists(auth)
             val all = created.getAsJsonArray("v_playlist")?.map { it to true }?.toMutableList() ?: mutableListOf()
             val removedIds = mutableSetOf<String>()
             created.getAsJsonArray("v_delTid")?.forEach { removedIds.add(it.asString) }
@@ -1016,19 +1047,25 @@ object QqMusicApi {
 
     suspend fun setLiked(track: Track, liked: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
         runCatching {
-            check(isLoggedIn()) { "请先登录QQ音乐" }
-            require(track.platform.qqSongId > 0) { "歌曲标识缺失" }
-            val data = request("music.musicasset.PlaylistDetailWrite", if (liked) "AddSonglist" else "DelSonglist", JsonObject().apply {
-                addProperty("dirId", 201); addProperty("tid", 0); addProperty("bFmtUtf8", true)
-                add("v_songInfo", com.google.gson.JsonArray().apply { add(JsonObject().apply {
-                    // PlaylistDetailWrite uses 0 for ordinary songs; the search/track
-                    // `type` field uses a different enum and is commonly 1.
-                    addProperty("songId", track.platform.qqSongId); addProperty("songType", 0)
-                }) })
-            })
-            check(data.text("retCode") == "0") { "QQ音乐收藏操作失败 (${data.text("retCode")})" }
+            val auth = credential ?: error("请先登录QQ音乐")
+            writePlaylistSong(track, dirId = 201, tid = 0, add = liked, auth = auth)
             liked
         }
+    }
+
+    private fun writePlaylistSong(track: Track, dirId: Int, tid: Long, add: Boolean, auth: Credential) {
+        require(track.platform.qqSongId > 0) { "歌曲标识缺失" }
+        val data = request("music.musicasset.PlaylistDetailWrite", if (add) "AddSonglist" else "DelSonglist", JsonObject().apply {
+            addProperty("dirId", dirId)
+            addProperty("tid", tid)
+            addProperty("bFmtUtf8", true)
+            add("v_songInfo", com.google.gson.JsonArray().apply { add(JsonObject().apply {
+                // PlaylistDetailWrite uses 0 for ordinary songs, unlike the track search result.
+                addProperty("songId", track.platform.qqSongId)
+                addProperty("songType", 0)
+            }) })
+        }, auth)
+        check(data.text("retCode") == "0") { "QQ音乐歌单操作失败 (${data.text("retCode")})" }
     }
 
     data class AudioUrl(val url: String, val bitrate: Int, val quality: String, val extension: String)

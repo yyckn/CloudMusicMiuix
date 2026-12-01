@@ -1,116 +1,159 @@
 package com.hypermusic.miuix.ui.pages
 
-import androidx.compose.foundation.layout.*
+import android.widget.Toast
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.runtime.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
-import com.hypermusic.miuix.data.api.*
+import com.hypermusic.miuix.data.api.TrackPlaylistTarget
+import com.hypermusic.miuix.data.api.editablePlaylists
+import com.hypermusic.miuix.data.cache.ImageCaches
 import com.hypermusic.miuix.data.model.Track
+import com.hypermusic.miuix.ui.components.AsyncImage
+import com.hypermusic.miuix.ui.components.songRowBackground
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.basic.Icon
+import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.Card
 import top.yukonga.miuix.kmp.basic.CardDefaults
-import top.yukonga.miuix.kmp.theme.MiuixTheme
-import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.basic.Text
+import top.yukonga.miuix.kmp.icon.MiuixIcons
+import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
-
-private data class PlaylistTarget(val id: String, val title: String, val append: suspend () -> Unit)
-
-@Composable
-internal fun AddTrackToPlaylistAction(track: Track?) {
-    if (track?.source !in setOf("bodian", "kugou", "qishui")) return
-    var show by remember(track?.source, track?.id) { mutableStateOf(false) }
-    Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
-        colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.secondaryContainer)) {
-        ArrowPreference(title = "添加到个人歌单", onClick = { show = true })
-    }
-    AddTrackToPlaylistSheet(show = show, track = track, onDismiss = { show = false })
-}
+import top.yukonga.miuix.kmp.preference.ArrowPreference
+import top.yukonga.miuix.kmp.preference.CheckboxLocation
+import top.yukonga.miuix.kmp.preference.CheckboxPreference
 
 @Composable
-internal fun AddTrackToPlaylistSheet(show: Boolean, track: Track?, onDismiss: () -> Unit) {
+internal fun AddTrackToPlaylistSheet(
+    show: Boolean,
+    track: Track,
+    onDismiss: () -> Unit,
+    onDismissFinished: () -> Unit,
+    onSaved: (Track, Set<String>) -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    var targets by remember(track?.source, track?.id) { mutableStateOf(emptyList<PlaylistTarget>()) }
-    var loading by remember { mutableStateOf(false) }
-    var saving by remember { mutableStateOf(false) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(show, track, retry) {
-        if (!show || track == null) return@LaunchedEffect
-        loading = true; error = null; targets = emptyList()
+    var targets by remember(track) { mutableStateOf(emptyList<TrackPlaylistTarget>()) }
+    var selected by remember(track) { mutableStateOf(emptySet<String>()) }
+    var saved by remember(track) { mutableStateOf(emptySet<String>()) }
+    var loading by remember(track) { mutableStateOf(true) }
+    var saving by remember(track) { mutableStateOf(false) }
+    var error by remember(track) { mutableStateOf<String?>(null) }
+    var retry by remember(track) { mutableIntStateOf(0) }
+    LaunchedEffect(track, retry) {
+        loading = true
+        error = null
         try {
-            targets = when (track.source) {
-                "bodian" -> {
-                    val client = BodianClient(context); val auth = BodianAuth(context, client)
-                    val revision = auth.sessionRevision(); val api = BodianLibrary(client, auth, BodianCatalog(client))
-                    val lists = api.playlists()
-                    (listOfNotNull(lists.liked) + lists.created).distinctBy { it.id }.map { list ->
-                        PlaylistTarget(list.id, list.title) { api.updateOwnedPlaylist(list.id, listOf(track.id), false, revision) }
-                    }
-                }
-                "kugou" -> {
-                    val client = KugouClient(context); val auth = KugouAuth(context, client)
-                    val revision = auth.sessionGeneration(); val api = KugouLibrary(client, auth)
-                    val lists = mutableListOf<KugouLibrary.Collection>(); var page: Int? = 1
-                    val seen = mutableSetOf<Int>()
-                    while (page != null) {
-                        check(seen.add(page) && seen.size <= 200) { "酷狗音乐歌单分页异常" }
-                        val result = api.collections(page); lists += result.items; page = result.nextPage
-                    }
-                    lists.filter { it.owned && !it.album }.distinctBy { it.listId }.map { list ->
-                        PlaylistTarget(list.listId, list.title) { api.addToOwnedPlaylist(track, list.listId, revision) }
-                    }
-                }
-                "qishui" -> {
-                    val client = QishuiClient(context); val auth = QishuiAuth(context, client)
-                    val revision = auth.sessionGeneration(); val api = QishuiLibrary(client, auth)
-                    val lists = mutableListOf<QishuiLibrary.Playlist>(); var cursor = ""
-                    val seen = mutableSetOf<String>()
-                    do {
-                        check(seen.add(cursor) && seen.size <= 500) { "汽水音乐歌单分页异常" }
-                        val result = api.playlists(cursor); lists += result.items
-                        cursor = if (result.hasMore) requireNotNull(result.nextCursor) else ""
-                    } while (cursor.isNotEmpty())
-                    lists.filter { it.owned }.distinctBy { it.id }.map { list ->
-                        PlaylistTarget(list.id, QishuiCatalog.playlistEntity(list.data)?.title ?: "个人歌单") {
-                            api.editPlaylist(list.id, listOf(track.id.removePrefix("qishui_")), false, revision)
-                        }
-                    }
-                }
-                else -> kotlin.error("此平台暂未接入个人歌单编辑")
-            }
-        } catch (e: CancellationException) { throw e }
-        catch (e: Exception) { error = e.message ?: "歌单加载失败" }
-        finally { loading = false }
+            targets = editablePlaylists(context, track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            error = e.message ?: "歌单加载失败"
+        } finally {
+            loading = false
+        }
     }
-    OverlayBottomSheet(show = show, title = "添加到歌单", insideMargin = DpSize(12.dp, 0.dp),
-        onDismissRequest = { if (!saving) onDismiss() }) {
-        LazyColumn(Modifier.navigationBarsPadding().padding(bottom = 24.dp)) {
+
+    OverlayBottomSheet(
+        show = show,
+        title = "添加到歌单",
+        insideMargin = DpSize(12.dp, 0.dp),
+        allowDismiss = !saving,
+        onDismissRequest = { if (!saving) onDismiss() },
+        onDismissFinished = onDismissFinished,
+        startAction = {
+            IconButton(onClick = onDismiss, enabled = !saving) { Icon(MiuixIcons.Close, "关闭") }
+        },
+        endAction = {
+            IconButton(enabled = !loading && !saving && selected.isNotEmpty(), onClick = {
+                if (saving) return@IconButton
+                val pending = targets.filter { it.id in selected }
+                saving = true
+                scope.launch {
+                    val completed = mutableSetOf<String>()
+                    var failure: String? = null
+                    try {
+                        for (target in pending) {
+                            try {
+                                target.append()
+                                completed += target.id
+                            } catch (e: CancellationException) {
+                                throw e
+                            } catch (e: Exception) {
+                                if (failure == null) failure = e.message ?: "添加失败"
+                            }
+                        }
+                        if (completed.isNotEmpty()) onSaved(track, completed)
+                        saved += completed
+                        selected -= completed
+                        if (failure == null) {
+                            Toast.makeText(context, "已添加到${completed.size}个歌单", Toast.LENGTH_SHORT).show()
+                            onDismiss()
+                        } else {
+                            val message = if (completed.isEmpty()) failure else "已添加到${completed.size}个歌单，部分失败：$failure"
+                            Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                        }
+                    } finally {
+                        saving = false
+                    }
+                }
+            }) { Icon(Icons.Filled.Check, "保存") }
+        },
+    ) {
+        LazyColumn(
+            Modifier.fillMaxWidth().heightIn(max = 600.dp).navigationBarsPadding(),
+            contentPadding = PaddingValues(bottom = 24.dp),
+        ) {
             when {
                 loading -> item { Text("正在加载个人歌单…", Modifier.padding(24.dp)) }
                 error != null -> item { ArrowPreference(title = error ?: "加载失败", summary = "点击重试", onClick = { retry++ }) }
                 targets.isEmpty() -> item { Text("暂无可添加的个人歌单", Modifier.padding(24.dp)) }
                 else -> items(targets, key = { it.id }) { target ->
-                    ArrowPreference(title = target.title, enabled = !saving, onClick = {
-                        scope.launch {
-                            saving = true
-                            try {
-                                target.append()
-                                val platform = when (track?.source) { "bodian" -> MusicPlatform.BODIAN; "kugou" -> MusicPlatform.KUGOU; else -> MusicPlatform.QISHUI }
-                                AdditionalLibraryChanges.changed(platform)
-                                android.widget.Toast.makeText(context, "已添加到歌单", android.widget.Toast.LENGTH_SHORT).show()
-                                onDismiss()
-                            } catch (e: CancellationException) { throw e }
-                            catch (e: Exception) { android.widget.Toast.makeText(context, e.message ?: "添加失败", android.widget.Toast.LENGTH_LONG).show() }
-                            finally { saving = false }
-                        }
-                    })
+                    Card(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        colors = CardDefaults.defaultColors(color = songRowBackground(isPlaying = false)),
+                    ) {
+                        CheckboxPreference(
+                            title = target.title.ifBlank { "未命名歌单" },
+                            summary = target.count?.let { "$it 首歌曲" } ?: "歌曲数未知",
+                            checked = target.id in selected || target.id in saved,
+                            enabled = !saving && target.id !in saved,
+                            onCheckedChange = { checked -> selected = if (checked) selected + target.id else selected - target.id },
+                            checkboxLocation = CheckboxLocation.End,
+                            startAction = {
+                                AsyncImage(
+                                    model = target.cover,
+                                    contentDescription = null,
+                                    imageLoader = ImageCaches.get(context, ImageCaches.Kind.THUMBNAIL),
+                                    modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)),
+                                    contentScale = ContentScale.Crop,
+                                )
+                            },
+                        )
+                    }
                 }
             }
         }

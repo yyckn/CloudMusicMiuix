@@ -5,6 +5,7 @@ import com.hypermusic.miuix.ui.components.pageScrollTopInset
 
 import android.content.Intent
 import com.hypermusic.miuix.ui.navigation.BackHandler
+import com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker
 import com.hypermusic.miuix.ui.components.TrackMoreActions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -102,6 +103,7 @@ fun SearchPage(
     onComment: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
     var query by remember(session) { session::query }
     var submittedQuery by remember(session) { session::submittedQuery }
     var searchGeneration by remember(session) { session::searchGeneration }
@@ -419,6 +421,9 @@ fun SearchPage(
                                 viewModel.setTrackLiked(track, true)
                             }
                         },
+                        track = selectedTrack,
+                        openPlaylistPicker = openPlaylistPicker,
+                        onDownload = { showMore = false; selectedTrack?.let { viewModel.downloadCurrentTrack(it) } },
                         onComment = { showMore = false; selectedTrack?.let {
                             if (it.source in setOf("netease", "qqmusic")) onComment(it)
                             else android.widget.Toast.makeText(context, "该平台的评论正在接入", android.widget.Toast.LENGTH_SHORT).show()
@@ -426,7 +431,8 @@ fun SearchPage(
                 }
 
                 // 歌手与专辑区域
-                item { AddTrackToPlaylistAction(selectedTrack) }
+                item { TrackPlayNextSection(selectedTrack) { showMore = false; viewModel.addToPlayNext(it) } }
+
                 item { SmallTitle("歌手与专辑") }
                 item {
                     Card(
@@ -499,7 +505,7 @@ fun SearchPage(
                 }
 
                 // 下载区域
-                item { SmallTitle("下载") }
+                item { SmallTitle("封面") }
                 item {
                     Card(
                         modifier = Modifier
@@ -509,20 +515,6 @@ fun SearchPage(
                             color = MiuixTheme.colorScheme.surfaceContainer
                         )
                     ) {
-                        ArrowPreference(
-                            title = "下载此歌曲",
-                            startAction = {
-                                Icon(
-                                    imageVector = MiuixIcons.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            },
-                            onClick = {
-                                showMore = false
-                                selectedTrack?.let { viewModel.downloadCurrentTrack(it) }
-                            }
-                        )
                         ArrowPreference(
                             title = "下载封面图片",
                             startAction = {

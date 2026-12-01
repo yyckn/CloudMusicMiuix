@@ -39,6 +39,7 @@ import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
+import com.hypermusic.miuix.ui.components.PlaylistSheetLayout
 import com.hypermusic.miuix.ui.components.playerSystemBarInsets
 import com.hypermusic.miuix.ui.components.playerNavigationBarInsets
 import androidx.compose.runtime.DisposableEffect
@@ -75,6 +76,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.zIndex
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
@@ -117,6 +119,7 @@ import com.hypermusic.miuix.ui.components.playerCoverKey
 import coil.request.SuccessResult
 import com.hypermusic.miuix.data.model.Track
 import com.hypermusic.miuix.ui.components.TrackMoreActions
+import com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker
 import com.hypermusic.miuix.R
 import com.hypermusic.miuix.ui.components.SettingsItemIcon
 import com.hypermusic.miuix.ui.components.LyricsView
@@ -222,7 +225,6 @@ fun PlayerPage(
         }
     }
     var showLyricUpgradeSheet by remember { mutableStateOf(false) }
-    var showAddTrackSheet by remember { mutableStateOf(false) }
     var showUnlikeDialog by remember { mutableStateOf(false) }
     var showSpeedDialog by remember { mutableStateOf(false) }
     var speedInput by remember { mutableStateOf("") }
@@ -242,6 +244,7 @@ fun PlayerPage(
     var albumArtist by remember { mutableStateOf<String?>(null) }
     var albumArtistId by remember { mutableStateOf<Long?>(null) }
     val context = LocalContext.current
+    val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
 
     // 播放页深浅色：0=跟随深浅色设置, 1=浅色流光, 2=深色流光
     val playerDark = rememberPlayerDark()
@@ -345,8 +348,8 @@ fun PlayerPage(
     }
 
     // 通知外部抽屉状态变化
-    LaunchedEffect(showPlaylistSheet, showMoreSheet, showLyricUpgradeSheet, showAddTrackSheet) {
-        onDrawerStateChanged(showPlaylistSheet || showMoreSheet || showLyricUpgradeSheet || showAddTrackSheet)
+    LaunchedEffect(showPlaylistSheet, showMoreSheet, showLyricUpgradeSheet) {
+        onDrawerStateChanged(showPlaylistSheet || showMoreSheet || showLyricUpgradeSheet)
     }
 
     // 始终有2页（封面+歌词），纯音乐时歌词页显示"纯音乐，请欣赏"
@@ -358,7 +361,8 @@ fun PlayerPage(
     // 全屏封面模式下，歌词显示状态
     var showLyricsInFullScreen by remember { mutableStateOf(false) }
     val coverStyleIndex = ThemeSettings.smallScreenCoverStyle // 小屏: 0=卡片, 1=全屏渐变
-    val largeScreenCoverStyleSetting = ThemeSettings.largeScreenCoverStyle // 大屏: 0=卡片, 1=全屏渐变, 2=车机
+    val largeScreenCoverStyleSetting = ThemeSettings.largeScreenCoverStyle // 大屏: 0=卡片, 1=全屏渐变, 3=黑胶
+    val largeScreenCarLayout = ThemeSettings.largeScreenCarLayout
     val diagnosticConfiguration = LocalConfiguration.current
     val diagnosticLifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(diagnosticLifecycle, track?.source, track?.id) {
@@ -374,11 +378,11 @@ fun PlayerPage(
     DisposableEffect(Unit) {
         onDispose { com.hypermusic.miuix.data.diagnostics.CrashDiagnostics.update("界面", "已离开播放页") }
     }
-    LaunchedEffect(pagerState.currentPage, showLyricsInFullScreen, coverStyleIndex, largeScreenCoverStyleSetting,
+    LaunchedEffect(pagerState.currentPage, showLyricsInFullScreen, coverStyleIndex, largeScreenCoverStyleSetting, largeScreenCarLayout,
         diagnosticConfiguration.screenWidthDp, diagnosticConfiguration.screenHeightDp) {
         com.hypermusic.miuix.data.diagnostics.CrashDiagnostics.update("界面",
             "播放页，窗口=${diagnosticConfiguration.screenWidthDp}x${diagnosticConfiguration.screenHeightDp}dp, " +
-                "封面小屏=$coverStyleIndex, 大屏=$largeScreenCoverStyleSetting, 歌词分页=${pagerState.currentPage}, 渐变歌词=$showLyricsInFullScreen")
+                "封面小屏=$coverStyleIndex, 大屏=$largeScreenCoverStyleSetting, 车机布局=$largeScreenCarLayout, 歌词分页=${pagerState.currentPage}, 渐变歌词=$showLyricsInFullScreen")
     }
     val showCastButton = ThemeSettings.showCastButton
     
@@ -467,8 +471,8 @@ fun PlayerPage(
 
     // 弹窗/抽屉（如输入播放速度的输入框）会抢走焦点，关闭后把焦点还给播放页，
     // 否则键盘快捷键会失效。
-    LaunchedEffect(showSpeedDialog, showUnlikeDialog, showMoreSheet, showPlaylistSheet, showLyricUpgradeSheet, showAddTrackSheet) {
-        if (!showSpeedDialog && !showUnlikeDialog && !showMoreSheet && !showPlaylistSheet && !showLyricUpgradeSheet && !showAddTrackSheet) {
+    LaunchedEffect(showSpeedDialog, showUnlikeDialog, showMoreSheet, showPlaylistSheet, showLyricUpgradeSheet) {
+        if (!showSpeedDialog && !showUnlikeDialog && !showMoreSheet && !showPlaylistSheet && !showLyricUpgradeSheet) {
             shortcutFocusRequester.requestFocus()
         }
     }
@@ -540,7 +544,7 @@ fun PlayerPage(
         val windowBounds = context.getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
         val screenAspectRatio = windowBounds.width().toFloat() / windowBounds.height().coerceAtLeast(1)
         val windowHeight = with(LocalDensity.current) { windowBounds.height().toDp() }
-        val largeScreenCoverStyle = resolveLargeScreenPlayerStyle(largeScreenCoverStyleSetting, screenAspectRatio)
+        val largeScreenCoverStyle = resolveLargeScreenPlayerStyle(largeScreenCoverStyleSetting, screenAspectRatio, largeScreenCarLayout)
         // 预留底部控件高度：Slider区域 + 按钮区域 + 底部间距
         val bottomReserved = if (isTablet) 186.dp else 186.dp
         // 标题区域高度（歌曲名称 + 歌手专辑 + 间距）
@@ -915,6 +919,7 @@ fun PlayerPage(
                         Column(
                             modifier = Modifier
                                 .weight(1f)
+                                .zIndex(if (largeScreenCoverStyle == 3) 1f else 0f)
                                 .fillMaxHeight()
                                 .padding(horizontal = 24.dp),
                             horizontalAlignment = Alignment.CenterHorizontally
@@ -1756,7 +1761,7 @@ fun PlayerPage(
                         LazyColumn(
                             state = playlistListState,
                             modifier = Modifier.fillMaxWidth(),
-                            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                            contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                         ) {
                             items(currentPlaylist) { track ->
                                 Card(
@@ -1790,7 +1795,7 @@ fun PlayerPage(
                     Box(
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
-                            .padding(end = 16.dp, bottom = 24.dp)
+                            .padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                     ) {
                         PlayerControlTooltip("定位到当前歌曲") {
                             FloatingActionButton(onClick = { shouldScrollToCurrent = true }) {
@@ -1823,17 +1828,20 @@ fun PlayerPage(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
                 ) {
-                    if (!isLocalTrack) item {
+                    if (track != null) item {
                         TrackMoreActions(liked = isCurrentTrackLiked, showTooltips = true,
                             onShare = { showMoreSheet = false; onShare() },
                             onLike = {
                                 showMoreSheet = false
                                 if (isCurrentTrackLiked) showUnlikeDialog = true else onLikeTrack()
                             },
-                            onComment = { showMoreSheet = false; track?.let { onNavigateToComment(it.id, it.title) } })
+                            track = track,
+                            openPlaylistPicker = openPlaylistPicker,
+                            onDownload = { showMoreSheet = false; onDownload() },
+                            onComment = { showMoreSheet = false; onNavigateToComment(track.id, track.title) })
                     }
                     // 歌曲区域
-                    item { SmallTitle("歌曲") }
+                    item { SmallTitle("播放") }
                     item {
                         Card(
                             modifier = Modifier
@@ -1900,15 +1908,7 @@ fun PlayerPage(
                         }
                     }
 
-                    if (!isLocalTrack && playerState.currentTrack?.source in setOf("bodian", "kugou", "qishui")) {
-                        item {
-                            Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
-                                colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer)) {
-                                ArrowPreference(title = "添加到个人歌单", onClick = { showAddTrackSheet = true })
-                            }
-                        }
-                    }
-                    item { SmallTitle("歌词") }
+                    item { SmallTitle("匹配") }
                     item {
                         Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
                             colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer)) {
@@ -1918,7 +1918,7 @@ fun PlayerPage(
 
                     if (!isLocalTrack) {
                         // 歌手与专辑区域
-                        item { SmallTitle("歌手与专辑") }
+                        item { SmallTitle("歌曲信息") }
                         item {
                             Card(
                                 modifier = Modifier
@@ -1987,7 +1987,7 @@ fun PlayerPage(
                         }
 
                         // 下载区域
-                        item { SmallTitle("下载") }
+                        item { SmallTitle("封面") }
                         item {
                             Card(
                                 modifier = Modifier
@@ -1997,20 +1997,6 @@ fun PlayerPage(
                                     color = MiuixTheme.colorScheme.surfaceContainer
                                 )
                             ) {
-                                ArrowPreference(
-                                    title = "下载此歌曲",
-                                    startAction = {
-                                        Icon(
-                                            imageVector = MiuixIcons.Download,
-                                            contentDescription = null,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    },
-                                    onClick = {
-                                        showMoreSheet = false
-                                        onDownload()
-                                    }
-                                )
                                 ArrowPreference(
                                     title = "下载封面图片",
                                     startAction = {
@@ -2032,7 +2018,6 @@ fun PlayerPage(
             }
         }
 
-        AddTrackToPlaylistSheet(show = showAddTrackSheet, track = playerState.currentTrack, onDismiss = { showAddTrackSheet = false })
         LyricMatchSheet(show = showLyricUpgradeSheet, original = playerState.currentTrack,
             currentLyrics = lyricState.lyrics,
             currentLyricSource = lyricState.source.takeIf { lyricState.lyrics?.lines?.isNotEmpty() == true && lyricState.error == null },

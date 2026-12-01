@@ -1641,16 +1641,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     fun fmPlayNext() {
         if (additionalRadioId != null) { playAdditionalRadioNext(); return }
-        fmIndex++
-        // 如果播放到最后一首，加载更多
-        if (fmIndex >= fmPlaylist.size) {
+        if (fmIndex + 1 >= fmPlaylist.size) {
             val generation = playbackGeneration
+            val requestId = playTrackRequestId
             viewModelScope.launch {
                 NeteaseApi.getPersonalFM().fold(
                     onSuccess = { tracks ->
-                        if (generation != playbackGeneration) return@fold
-                        fmPlaylist = fmPlaylist + tracks
-                        if (fmIndex < fmPlaylist.size) {
+                        if (!isFMMode || generation != playbackGeneration || requestId != playTrackRequestId) return@fold
+                        fmPlaylist = (fmPlaylist + tracks).distinctBy { it.source to it.id }
+                        if (fmIndex + 1 < fmPlaylist.size) {
+                            fmIndex++
+                            currentPlaylist = fmPlaylist
                             playTrack(fmPlaylist[fmIndex])
                         }
                     },
@@ -1660,6 +1661,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 )
             }
         } else {
+            fmIndex++
             playTrack(fmPlaylist[fmIndex])
         }
     }
@@ -1732,10 +1734,11 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                 if (generation != playbackGeneration || platform != PlatformManager.current || id != additionalRadioId ||
                     stamp != additionalRecommendations.accountStamp(platform)) return@launch
                 // Bound retained radio history while keeping previous-track navigation.
-                fmPlaylist = fmPlaylist.takeLast(50) + next
-                fmIndex = fmPlaylist.size - next.size
+                val historyStart = (fmIndex - 49).coerceAtLeast(0)
+                fmPlaylist = fmPlaylist.drop(historyStart) + next
+                fmIndex = fmIndex - historyStart + 1
                 currentPlaylist = fmPlaylist
-                playTrack(fmPlaylist[fmIndex])
+                fmPlaylist.getOrNull(fmIndex)?.let(::playTrack)
             } catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { _toastMessage.trySend(e.message ?: "电台续播失败，请重试") }
         }
@@ -1918,14 +1921,17 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         val last = intelligencePlaylist.last()
         val pid = intelligencePlaylistId.ifBlank { resolveLikedPlaylistId() }
         if (pid.isBlank()) return
+        val requestId = playTrackRequestId
         viewModelScope.launch {
             NeteaseApi.getIntelligenceList(last.id, pid).fold(
                 onSuccess = { more ->
+                    if (!isIntelligenceMode || requestId != playTrackRequestId) return@fold
                     val known = intelligencePlaylist.map { it.id }.toSet()
                     val fresh = more.filter { it.id !in known }
-                    if (fresh.isNotEmpty()) {
-                        intelligencePlaylist = intelligencePlaylist + fresh
+                    intelligencePlaylist = intelligencePlaylist + fresh
+                    if (intelligenceIndex + 1 < intelligencePlaylist.size) {
                         intelligenceIndex++
+                        currentPlaylist = intelligencePlaylist
                         playTrack(intelligencePlaylist[intelligenceIndex])
                     } else {
                         Log.d("MusicPlayerViewModel", "Intelligence mode: no more recommendations")
@@ -1962,6 +1968,19 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     suspend fun refreshPlaylistDetail() {
         currentPlaylistDetailId?.let { loadPlaylistDetail(it, refresh = true).join() }
+    }
+
+    internal fun onTracksAddedToPlaylists(track: Track, ids: Set<String>) {
+        val platform = MusicPlatform.fromTrackSource(track.source) ?: return
+        when (platform) {
+            MusicPlatform.NETEASE -> loadUserPlaylists(force = true)
+            MusicPlatform.QQ -> loadQqFavorites(force = true)
+            else -> com.hypermusic.miuix.data.api.AdditionalLibraryChanges.changed(platform)
+        }
+        val openId = currentPlaylistDetailId ?: return
+        if (platform == PlatformManager.current && openId in ids) {
+            loadPlaylistDetail(openId, refresh = true)
+        }
     }
 
     fun loadPlaylistDetail(playlistId: String, refresh: Boolean = false): Job {
@@ -2665,10 +2684,45 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         return (mediaPlaybackService?.getCurrentPosition() ?: playerState.currentPosition) + playerState.lyricOffsetMs
     }
 
+    fun addToPlayNext(track: Track) {
+        val current = playerState.currentTrack
+        if (current == null) {
+            _toastMessage.trySend("当前没有正在播放的歌曲")
+            return
+        }
+        if (track.hasSameQueueIdentity(current)) {
+            _toastMessage.trySend("这首歌曲正在播放")
+            return
+        }
+        if (!trackBelongsToCurrentPlatform(track)) {
+            _toastMessage.trySend("请先切换到该歌曲所属的音乐平台")
+            return
+        }
+
+        currentPlaylist = when {
+            isFMMode -> moveTrackAfterCurrent(fmPlaylist, current, track).also { queue ->
+                fmPlaylist = queue
+                fmIndex = queue.indexOfFirst { it.hasSameQueueIdentity(current) }
+            }
+            isIntelligenceMode -> moveTrackAfterCurrent(intelligencePlaylist, current, track).also { queue ->
+                intelligencePlaylist = queue
+                intelligenceIndex = queue.indexOfFirst { it.hasSameQueueIdentity(current) }
+            }
+            else -> moveTrackAfterCurrent(currentPlaylist, current, track)
+        }
+        if (originalPlaylist.isNotEmpty()) {
+            originalPlaylist = moveTrackAfterCurrent(originalPlaylist, current, track)
+        }
+        mediaPlaybackService?.setPlaylist(currentPlaylist)
+        saveLastPlaylist()
+        savePlatformPlayback(playbackPlatform)
+        _toastMessage.trySend("已添加到下一首播放")
+    }
+
     fun playNext() {
         if (isFMMode) { fmPlayNext(); return }
         val current = playerState.currentTrack ?: return
-        val index = currentPlaylist.indexOfFirst { it.id == current.id }
+        val index = currentPlaylist.indexOfFirst { it.hasSameQueueIdentity(current) }
         if (index >= 0 && index < currentPlaylist.size - 1) {
             playTrack(currentPlaylist[index + 1])
         }
@@ -2677,7 +2731,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     fun playPrevious() {
         if (isFMMode) { fmPlayPrevious(); return }
         val current = playerState.currentTrack ?: return
-        val index = currentPlaylist.indexOfFirst { it.id == current.id }
+        val index = currentPlaylist.indexOfFirst { it.hasSameQueueIdentity(current) }
         if (index > 0) {
             playTrack(currentPlaylist[index - 1])
         }
@@ -2690,7 +2744,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             NeteaseApi.getAccounts().getOrNull(index)?.userId
         }
         viewModelScope.launch {
-            try { com.hypermusic.miuix.data.download.Downloads.enqueue(getApplication(), track, accountId) }
+            try { com.hypermusic.miuix.data.download.Downloads.enqueue(getApplication(), track.copy(localDownloadId = null), accountId) }
             catch (e: kotlinx.coroutines.CancellationException) { throw e }
             catch (e: Exception) { _toastMessage.trySend(e.message ?: "无法创建下载任务") }
         }

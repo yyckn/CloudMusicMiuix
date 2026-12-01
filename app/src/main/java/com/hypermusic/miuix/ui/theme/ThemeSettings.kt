@@ -33,6 +33,7 @@ object ThemeSettings {
     private const val KEY_VINYL_SWIPE_ACTION = "vinyl_swipe_action"
     private const val KEY_SMALL_SCREEN_COVER_STYLE = "small_screen_cover_style"
     private const val KEY_LARGE_SCREEN_COVER_STYLE = "large_screen_cover_style"
+    private const val KEY_LARGE_SCREEN_CAR_LAYOUT = "large_screen_car_layout"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_PLAYER_IMMERSIVE_MODE = "player_immersive_mode"
     private const val KEY_WORD_BY_WORD_LYRICS = "word_by_word_lyrics"
@@ -136,8 +137,10 @@ object ThemeSettings {
     var smallScreenCoverStyle by mutableIntStateOf(0)
         private set
 
-    // 封面样式（大屏布局）: 0=卡片, 1=全屏渐变, 2=车机
+    // 封面样式（大屏布局）: 0=卡片, 1=全屏渐变, 3=黑胶
     var largeScreenCoverStyle by mutableIntStateOf(1)
+        private set
+    var largeScreenCarLayout by mutableStateOf(false)
         private set
 
     // 播放页保持屏幕常亮
@@ -186,7 +189,13 @@ object ThemeSettings {
         coverRotationIndex = prefs?.getInt(KEY_COVER_ROTATION, 0) ?: 0
         vinylSwipeAction = (prefs?.getInt(KEY_VINYL_SWIPE_ACTION, 1) ?: 1).coerceIn(0, 1)
         smallScreenCoverStyle = prefs?.getInt(KEY_SMALL_SCREEN_COVER_STYLE, 0) ?: 0
-        largeScreenCoverStyle = prefs?.getInt(KEY_LARGE_SCREEN_COVER_STYLE, 1) ?: 1
+        val savedLargeScreenStyle = prefs?.getInt(KEY_LARGE_SCREEN_COVER_STYLE, 1) ?: 1
+        largeScreenCoverStyle = if (savedLargeScreenStyle == 2) 0 else savedLargeScreenStyle
+        largeScreenCarLayout = prefs?.getBoolean(KEY_LARGE_SCREEN_CAR_LAYOUT, savedLargeScreenStyle == 2) ?: false
+        if (savedLargeScreenStyle == 2) {
+            prefs?.edit()?.putInt(KEY_LARGE_SCREEN_COVER_STYLE, largeScreenCoverStyle)
+                ?.putBoolean(KEY_LARGE_SCREEN_CAR_LAYOUT, largeScreenCarLayout)?.apply()
+        }
         keepScreenOn = prefs?.getBoolean(KEY_KEEP_SCREEN_ON, true) ?: true
         playerImmersiveMode = prefs?.getBoolean(KEY_PLAYER_IMMERSIVE_MODE, false) ?: false
         wordByWordLyrics = prefs?.getBoolean(KEY_WORD_BY_WORD_LYRICS, true) ?: true
@@ -282,6 +291,11 @@ object ThemeSettings {
     fun updateLargeScreenCoverStyle(index: Int) {
         largeScreenCoverStyle = index
         prefs?.edit()?.putInt(KEY_LARGE_SCREEN_COVER_STYLE, index)?.apply()
+    }
+
+    fun updateLargeScreenCarLayout(enabled: Boolean) {
+        largeScreenCarLayout = enabled
+        prefs?.edit()?.putBoolean(KEY_LARGE_SCREEN_CAR_LAYOUT, enabled)?.apply()
     }
 
     fun updateKeepScreenOn(value: Boolean) {

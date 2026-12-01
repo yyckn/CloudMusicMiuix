@@ -11,6 +11,7 @@ import com.hypermusic.miuix.ui.components.rememberPageContentSearch
 import com.hypermusic.miuix.ui.components.PageContentMenu
 import com.hypermusic.miuix.ui.components.PageContentSearchBar
 import com.hypermusic.miuix.ui.components.matchesPageQuery
+import com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker
 import com.hypermusic.miuix.ui.components.TrackMoreActions
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -112,6 +113,7 @@ fun ArtistPage(
     isCurrentTrackLiked: Boolean = false,
     onShare: (Track) -> Unit = {},
     onLikeTrack: (Track) -> Unit = {},
+    onPlayNext: (Track) -> Unit = {},
     onDownload: (Track) -> Unit = {},
     onDownloadCover: (Track) -> Unit = {},
 
@@ -123,6 +125,7 @@ fun ArtistPage(
     isBackHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
     val isQq = artistId.startsWith("qqartist_")
     val isBodian = artistId.startsWith("bodianartist_")
     val isKugou = artistId.startsWith("kugouartist_")
@@ -816,11 +819,15 @@ fun ArtistPage(
                             if (selectedTrack?.id == currentTrack?.id && selectedTrack?.source == currentTrack?.source && isCurrentTrackLiked) showUnlikeDialog = true
                             else selectedTrack?.let(onLikeTrack)
                         },
+                        track = selectedTrack,
+                        openPlaylistPicker = openPlaylistPicker,
+                        onDownload = { showMoreSheet = false; selectedTrack?.let(onDownload) },
                         onComment = { showMoreSheet = false; selectedTrack?.let(onNavigateToComment) })
                 }
 
                 // 歌手与专辑区域
-                item { AddTrackToPlaylistAction(selectedTrack) }
+                item { TrackPlayNextSection(selectedTrack) { showMoreSheet = false; onPlayNext(it) } }
+
                 item { SmallTitle("歌手与专辑") }
                 item {
                     Card(
@@ -890,7 +897,7 @@ fun ArtistPage(
                 }
 
                 // 下载区域
-                item { SmallTitle("下载") }
+                item { SmallTitle("封面") }
                 item {
                     Card(
                         modifier = Modifier
@@ -900,20 +907,6 @@ fun ArtistPage(
                             color = MiuixTheme.colorScheme.surfaceContainer
                         )
                     ) {
-                        ArrowPreference(
-                            title = "下载此歌曲",
-                            startAction = {
-                                Icon(
-                                    imageVector = MiuixIcons.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            },
-                            onClick = {
-                                showMoreSheet = false
-                                selectedTrack?.let(onDownload)
-                            }
-                        )
                         ArrowPreference(
                             title = "下载封面图片",
                             startAction = {

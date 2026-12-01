@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -17,12 +18,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.runtime.saveable.rememberSaveable
 import top.yukonga.miuix.kmp.basic.IconButton
@@ -59,6 +62,7 @@ import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.SmallTopAppBar
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.TextButton
+import top.yukonga.miuix.kmp.material.LocalSoftGlassEnabled
 import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.preference.OverlayDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
@@ -105,6 +109,7 @@ fun AppIconPage(
     }
 
     Scaffold(
+        modifier = modifier,
         topBar = {
             BlurredBar(backdrop = blurBackdrop) {
                 SmallTopAppBar(
@@ -122,19 +127,23 @@ fun AppIconPage(
             }
         }
     ) { paddingValues ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(top = pageViewportTopInset(paddingValues.calculateTopPadding()))
-                .overScrollVertical()
-                .nestedScroll(scrollBehavior.nestedScrollConnection)
-                .pageLayerBackdrop(blurBackdrop),
-            contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.None)
+        val topPadding = paddingValues.calculateTopPadding()
+        BoxWithConstraints(
+            Modifier.fillMaxSize().padding(top = pageViewportTopInset(topPadding)).pageLayerBackdrop(blurBackdrop),
         ) {
-            item { Spacer(modifier = Modifier.height(12.dp)) }
+            // Short settings pages still need room to scroll underneath the glass title bar.
+            val minimumContentHeight = if (LocalSoftGlassEnabled.current) maxHeight + 48.dp else 0.dp
+            Column(
+                Modifier.fillMaxSize()
+                    .overScrollVertical()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection)
+                    .verticalScroll(rememberScrollState(), overscrollEffect = null)
+                    .heightIn(min = minimumContentHeight)
+                    .padding(top = pageScrollTopInset(topPadding), bottom = FeedBottomPads.None),
+            ) {
+                Spacer(Modifier.height(12.dp))
 
-            item { SmallTitle("当前图标") }
-            item {
+                SmallTitle("当前图标")
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -149,8 +158,6 @@ fun AppIconPage(
                     Spacer(Modifier.height(8.dp))
                     Text(currentName.label, style = MiuixTheme.textStyles.body2)
                 }
-            }
-            item {
                 Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
                     val names = AppIconSettings.AppName.entries
                     OverlayDropdownPreference(title = "应用名称", items = names.map { it.label },
@@ -163,10 +170,8 @@ fun AppIconPage(
                             }
                         })
                 }
-            }
 
-            item { SmallTitle("莫奈取色系列") }
-            item {
+                SmallTitle("莫奈取色系列")
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
@@ -203,10 +208,8 @@ fun AppIconPage(
                         )
                     }
                 }
-            }
 
-            item { SmallTitle("经典图标系列") }
-            item {
+                SmallTitle("经典图标系列")
                 LazyRow(
                     modifier = Modifier.fillMaxWidth(),
                     contentPadding = PaddingValues(horizontal = 24.dp, vertical = 8.dp),
@@ -248,9 +251,9 @@ fun AppIconPage(
                             onClick = { requestIconChange(AppIconSettings.AppIcon.BODIAN_CLASSIC) })
                     }
                 }
-            }
 
-            item { Spacer(modifier = Modifier.height(16.dp)) }
+                Spacer(modifier = Modifier.height(16.dp))
+            }
         }
 
         OverlayDialog(show = pendingChange != null, title = "切换${pendingChange.orEmpty()}",

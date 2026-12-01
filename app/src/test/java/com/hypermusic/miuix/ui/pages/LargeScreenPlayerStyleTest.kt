@@ -4,22 +4,19 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class LargeScreenPlayerStyleTest {
-    @Test fun fullscreenFallsBackToCardThenCar() {
-        assertEquals(1, resolveLargeScreenPlayerStyle(1, 4f / 3f))
-        assertEquals(0, resolveLargeScreenPlayerStyle(1, 1f))
-        assertEquals(2, resolveLargeScreenPlayerStyle(1, 2136f / 3200f))
-        assertEquals(0, resolveLargeScreenPlayerStyle(1, 0.67f))
-        assertEquals(2, resolveLargeScreenPlayerStyle(1, 0.6f))
+    @Test fun fullscreenFallsBackToCardRegardlessOfTheCarSwitch() {
+        assertEquals(1, resolveLargeScreenPlayerStyle(1, 4f / 3f, carLayout = true))
+        assertEquals(0, resolveLargeScreenPlayerStyle(1, 1f, carLayout = false))
+        assertEquals(0, resolveLargeScreenPlayerStyle(1, 2136f / 3200f, carLayout = true))
     }
-    @Test fun cardFallsBackOnlyBelowThresholdAndCarRemainsSelected() {
-        assertEquals(2, resolveLargeScreenPlayerStyle(0, 10f / 16f))
-        assertEquals(0, resolveLargeScreenPlayerStyle(0, 0.67f))
-        assertEquals(2, resolveLargeScreenPlayerStyle(0, 0.6f))
-        assertEquals(2, resolveLargeScreenPlayerStyle(2, 2f))
-        assertEquals(2, resolveLargeScreenPlayerStyle(2, 0.5f))
+    @Test fun theCarSwitchControlsCardLayoutAtAnyAspectRatio() {
+        assertEquals(0, resolveLargeScreenPlayerStyle(0, 10f / 16f, carLayout = false))
+        assertEquals(2, resolveLargeScreenPlayerStyle(0, 10f / 16f, carLayout = true))
+        assertEquals(0, resolveLargeScreenPlayerStyle(0, 2f, carLayout = false))
+        assertEquals(2, resolveLargeScreenPlayerStyle(0, 2f, carLayout = true))
     }
     @Test fun vinylRemainsSelectedAtDifferentAspectRatios() {
-        assertEquals(3, resolveLargeScreenPlayerStyle(3, 2f))
-        assertEquals(3, resolveLargeScreenPlayerStyle(3, 0.6f))
+        assertEquals(3, resolveLargeScreenPlayerStyle(3, 2f, carLayout = false))
+        assertEquals(3, resolveLargeScreenPlayerStyle(3, 0.6f, carLayout = true))
     }
 }

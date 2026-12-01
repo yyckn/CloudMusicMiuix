@@ -315,8 +315,8 @@ object NeteaseApi {
     }
 
     /** 从 cookie 串里取 __csrf（weapi 请求体需要，对齐 SPlayer-Next） */
-    private fun csrfTokenFromCookies(): String {
-        cookies.split(";").forEach { raw ->
+    private fun csrfTokenFromCookies(cookieHeader: String = cookies): String {
+        cookieHeader.split(";").forEach { raw ->
             val part = raw.trim()
             val idx = part.indexOf('=')
             if (idx > 0 && part.substring(0, idx) == "__csrf") {
@@ -1555,77 +1555,97 @@ object NeteaseApi {
 
     fun getCurrentUserId(): Long? = userId
 
-    suspend fun getUserPlaylists(userId: Long): Result<List<RecommendPlaylist>> = withContext(Dispatchers.IO) {
+    suspend fun getUserPlaylists(userId: Long, customOnly: Boolean = false): Result<List<RecommendPlaylist>> = withContext(Dispatchers.IO) {
         try {
             ensureCookie()
-            val url = "https://music.163.com/api/user/playlist"
-
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - userId: $userId")
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - url: $url")
-
-            val body = FormBody.Builder()
-                .add("uid", userId.toString())
-                .add("limit", "1000")
-                .add("offset", "0")
-                .add("includeVideo", "true")
-                .build()
-
-            val request = Request.Builder()
-                .url(url)
-                .post(body)
-                .header("Referer", "https://music.163.com")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
-                .header("Cookie", cookies)
-                .header("Content-Type", "application/x-www-form-urlencoded")
-                .build()
-
-            val response = client.newCall(request).execute()
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - response code: ${response.code}")
-            
-            if (!response.isSuccessful) {
-                android.util.Log.e("NeteaseApi", "getUserPlaylists - HTTP ${response.code}")
-                return@withContext Result.failure(Exception("HTTP ${response.code}"))
-            }
-            val responseBody = response.body?.string()
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - response length: ${responseBody?.length}")
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - response body: $responseBody")
-            
-            if (responseBody.isNullOrEmpty()) {
-                return@withContext Result.failure(Exception("Empty response"))
-            }
-            val json = gson.fromJson(responseBody, JsonObject::class.java)
-                ?: return@withContext Result.failure(Exception("Failed to parse JSON"))
-
-            if (!json.has("playlist")) {
-                android.util.Log.e("NeteaseApi", "getUserPlaylists - No playlist field")
-                return@withContext Result.failure(Exception("No playlist field in response"))
-            }
-
-            val playlistArray = json.getAsJsonArray("playlist")
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - playlist count: ${playlistArray.size()}")
+            val accountCookie = cookies
+            val limit = if (customOnly) 100 else 1000
             val playlists = mutableListOf<RecommendPlaylist>()
-            for (i in 0 until playlistArray.size()) {
-                try {
-                    val obj = playlistArray.get(i).asJsonObject
-                    playlists.add(
-                        RecommendPlaylist(
-                            id = "neplaylist_${obj.get("id").asLong}",
-                            title = obj.get("name").asString,
-                            coverImgUrl = if (obj.has("coverImgUrl")) obj.get("coverImgUrl").asString else "",
-                            playCount = if (obj.has("playCount")) obj.get("playCount").asLong else 0,
-                            trackCount = if (obj.has("trackCount")) obj.get("trackCount").asInt else 0,
-                            description = if (obj.has("description") && !obj.get("description").isJsonNull) obj.get("description").asString else "",
-                            isOwned = obj.getAsJsonObject("creator")?.get("userId")?.asString == userId.toString()
-                        )
-                    )
-                } catch (e: Exception) {
-                    // Skip invalid items
+            val seenIds = mutableSetOf<Long>()
+            var offset = 0
+            do {
+                val body = FormBody.Builder()
+                    .add("uid", userId.toString())
+                    .add("limit", limit.toString())
+                    .add("offset", offset.toString())
+                    .add("includeVideo", "true")
+                    .build()
+                val request = Request.Builder().url("https://music.163.com/api/user/playlist")
+                    .post(body)
+                    .header("Referer", "https://music.163.com")
+                    .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36")
+                    .header("Cookie", accountCookie)
+                    .build()
+                val json = client.newCall(request).execute().use { response ->
+                    check(response.isSuccessful) { "网易云音乐歌单加载失败（HTTP ${response.code}）" }
+                    gson.fromJson(response.body?.string(), JsonObject::class.java) ?: error("网易云音乐歌单响应为空")
                 }
-            }
-            android.util.Log.d("NeteaseApi", "getUserPlaylists - parsed ${playlists.size} playlists")
+                val rows = json.getAsJsonArray("playlist") ?: error("网易云音乐歌单列表缺失")
+                val previousCount = seenIds.size
+                for (row in rows) {
+                    val obj = row.takeIf { it.isJsonObject }?.asJsonObject ?: continue
+                    fun field(name: String) = obj.get(name)?.takeIf { it.isJsonPrimitive }?.asString.orEmpty()
+                    val id = field("id").toLongOrNull() ?: continue
+                    if (customOnly && !seenIds.add(id)) continue
+                    val creatorId = obj.get("creator")?.takeIf { it.isJsonObject }?.asJsonObject
+                        ?.get("userId")?.takeIf { it.isJsonPrimitive }?.asString
+                    val owned = (creatorId ?: field("userId")) == userId.toString()
+                    if (customOnly && (!owned || field("specialType") == "5")) continue
+                    playlists += RecommendPlaylist(
+                        id = "neplaylist_$id",
+                        title = field("name"),
+                        coverImgUrl = field("coverImgUrl"),
+                        playCount = field("playCount").toLongOrNull() ?: 0,
+                        trackCount = field("trackCount").toIntOrNull() ?: 0,
+                        description = field("description"),
+                        isOwned = owned,
+                    )
+                }
+                val more = json.get("more")?.takeIf { it.isJsonPrimitive }?.asString
+                val hasNextPage = customOnly && when (more) {
+                    "true", "1" -> true
+                    null -> rows.size() >= limit
+                    else -> false
+                }
+                if (hasNextPage) {
+                    check(seenIds.size > previousCount) { "网易云音乐歌单分页未前进" }
+                    offset += rows.size()
+                }
+            } while (hasNextPage)
             Result.success(playlists)
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Result.failure(e)
+        }
+    }
+
+    internal suspend fun editablePlaylists(track: Track): List<TrackPlaylistTarget> {
+        val owner = getCurrentUserId() ?: error("请先登录网易云音乐")
+        val accountCookie = cookies
+        val songId = requireNotNull(track.id.removePrefix("netrack_").toLongOrNull()?.takeIf { it > 0 }) { "歌曲标识缺失" }
+        return getUserPlaylists(owner, customOnly = true).getOrThrow().distinctBy { it.id }.map { list ->
+            TrackPlaylistTarget(list.id, list.title, list.coverImgUrl, list.trackCount.toLong()) {
+                withContext(Dispatchers.IO) {
+                    check(getCurrentUserId() == owner && cookies == accountCookie) { "网易云音乐账号已切换，请重试" }
+                    val data = JsonObject().apply {
+                        addProperty("op", "add")
+                        addProperty("pid", list.id.removePrefix("neplaylist_"))
+                        addProperty("trackIds", "[$songId]")
+                        addProperty("imme", "true")
+                        addProperty("csrf_token", csrfTokenFromCookies(accountCookie))
+                    }
+                    val request = Request.Builder().url("https://music.163.com/weapi/playlist/manipulate/tracks")
+                        .header("Referer", "https://music.163.com").header("Cookie", accountCookie)
+                        .post(weapiForm(data.toString())).build()
+                    client.newCall(request).execute().use { response ->
+                        check(response.isSuccessful) { "网易云音乐添加歌曲失败（HTTP ${response.code}）" }
+                        val result = gson.fromJson(response.body?.string(), JsonObject::class.java)
+                        val code = result?.get("code")?.asInt
+                        check(code == 200 || code == 502) { "网易云音乐添加歌曲失败（${code ?: "响应为空"}）" }
+                    }
+                }
+            }
         }
     }
 

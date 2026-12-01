@@ -164,7 +164,7 @@ fun SettingsPage(
                             .padding(bottom = 12.dp)
                     ) {
                         ArrowPreference(
-                            title = "主题设置", startAction = { Icon(MiuixIcons.Sidebar, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) },
+                            title = "个性化", startAction = { Icon(MiuixIcons.Sidebar, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) },
                             summary = "主题色、底栏等",
                             onClick = onThemeSettingsClick
                         )

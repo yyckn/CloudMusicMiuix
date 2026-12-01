@@ -51,6 +51,7 @@ private fun listeningBarCardMaxWidth(barCount: Int) =
 @Composable
 fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, onComment: (Track) -> Unit,
     modifier: Modifier = Modifier, onArtist: (String) -> Unit = {}, onAlbum: (Long) -> Unit = {}) {
+    val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
     val context = LocalContext.current
     val accountId = NeteaseApi.getAccounts().getOrNull(viewModel.dataAccountIndex)?.userId
         ?: NeteaseApi.getCurrentUserId()?.toString().orEmpty()
@@ -251,9 +252,13 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
                             if (liked == true) unlikeTrack = track else viewModel.setTrackLiked(track, true)
                             showMore = false
                         },
+                        track = track,
+                        openPlaylistPicker = openPlaylistPicker,
+                        onDownload = { showMore = false; viewModel.downloadCurrentTrack(track) },
                         onComment = { showMore = false; onComment(track) })
                 }
-                item { AddTrackToPlaylistAction(track) }
+                item { TrackPlayNextSection(track) { showMore = false; viewModel.addToPlayNext(it) } }
+
                 item { SmallTitle("歌手") }
                 item {
                     Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
@@ -275,12 +280,10 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
                         })
                     }
                 }
-                item { SmallTitle("下载") }
+                item { SmallTitle("封面") }
                 item {
                     Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
                         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer)) {
-                        ArrowPreference(title = "下载此歌曲", startAction = { Icon(MiuixIcons.Download, contentDescription = null, modifier = Modifier.size(24.dp)) },
-                            onClick = { showMore = false; viewModel.downloadCurrentTrack(track) })
                         ArrowPreference(title = "下载封面图片", startAction = { Icon(MiuixIcons.Download, contentDescription = null, modifier = Modifier.size(24.dp)) },
                             onClick = { showMore = false; viewModel.downloadCover(track) })
                     }

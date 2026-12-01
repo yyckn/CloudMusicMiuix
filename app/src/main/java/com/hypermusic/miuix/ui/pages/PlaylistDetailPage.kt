@@ -12,6 +12,7 @@ import com.hypermusic.miuix.ui.components.rememberPageContentSearch
 import com.hypermusic.miuix.ui.components.PageContentMenu
 import com.hypermusic.miuix.ui.components.PageContentSearchBar
 import com.hypermusic.miuix.ui.components.matchesPageQuery
+import com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker
 import com.hypermusic.miuix.ui.components.TrackMoreActions
 import androidx.compose.animation.AnimatedVisibilityScope
 import androidx.compose.animation.SharedTransitionScope
@@ -135,6 +136,7 @@ fun PlaylistDetailPage(
     onShare: (Track) -> Unit = {},
     onCheckTrackLiked: suspend (Track) -> Result<Boolean>,
     onSetTrackLiked: (Track, Boolean) -> Unit,
+    onPlayNext: (Track) -> Unit = {},
     onDownload: (Track) -> Unit = {},
     onDownloadCover: (Track) -> Unit = {},
 
@@ -148,6 +150,7 @@ fun PlaylistDetailPage(
     isBackHandlerEnabled: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
     val rawTitle = playlistDetail?.info?.title
     val displayTitle = if (com.hypermusic.miuix.data.api.PlatformManager.current == com.hypermusic.miuix.data.api.MusicPlatform.QQ) {
         com.hypermusic.miuix.data.model.displayQqPlaylistDetailTitle(rawTitle, initialTitle, com.hypermusic.miuix.data.api.QqMusicApi.accountName)
@@ -426,11 +429,14 @@ fun PlaylistDetailPage(
                                 onSetTrackLiked(track, true)
                             }
                         },
+                        track = selectedTrack,
+                        openPlaylistPicker = openPlaylistPicker,
+                        onDownload = { showMoreSheet = false; selectedTrack?.let(onDownload) },
                         onComment = { showMoreSheet = false; selectedTrack?.let { onNavigateToComment(it.id, it.title) } })
                 }
 
-                // 歌手与专辑区域
-                item { AddTrackToPlaylistAction(selectedTrack) }
+                item { TrackPlayNextSection(selectedTrack) { showMoreSheet = false; onPlayNext(it) } }
+
                 item { SmallTitle("歌手与专辑") }
                 item {
                     Card(
@@ -503,8 +509,7 @@ fun PlaylistDetailPage(
                     }
                 }
 
-                // 下载区域
-                item { SmallTitle(if (isLocalMusic) "文件" else "下载") }
+                item { SmallTitle(if (isLocalMusic) "文件" else "封面") }
                 item {
                     Card(
                         modifier = Modifier
@@ -523,34 +528,14 @@ fun PlaylistDetailPage(
                                 entry?.let { com.hypermusic.miuix.data.download.Downloads.remove(it.id) }
                             })
                         } else {
-                        ArrowPreference(
-                            title = "下载此歌曲",
-                            startAction = {
-                                Icon(
-                                    imageVector = MiuixIcons.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            },
-                            onClick = {
-                                showMoreSheet = false
-                                selectedTrack?.let(onDownload)
-                            }
-                        )
-                        ArrowPreference(
-                            title = "下载封面图片",
-                            startAction = {
-                                Icon(
-                                    imageVector = MiuixIcons.Download,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            },
-                            onClick = {
-                                showMoreSheet = false
-                                selectedTrack?.let(onDownloadCover)
-                            }
-                        )
+                            ArrowPreference(
+                                title = "下载封面图片",
+                                startAction = { Icon(MiuixIcons.Download, null, modifier = Modifier.size(24.dp)) },
+                                onClick = {
+                                    showMoreSheet = false
+                                    selectedTrack?.let(onDownloadCover)
+                                }
+                            )
                         }
                     }
                 }

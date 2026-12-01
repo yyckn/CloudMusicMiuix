@@ -34,7 +34,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.flow.first
@@ -46,12 +45,17 @@ import kotlin.math.abs
 internal fun VinylRecordCover(bitmap: ImageBitmap?, title: String?, maxDiscSize: Dp, rotation: Float, isPlaying: Boolean,
     trackKey: String?, imageReady: Boolean, swipeSongs: Boolean, onPrevious: () -> Unit, onNext: () -> Unit,
     onShowLyrics: (() -> Unit)?, sharedCoverKey: String?, thumbnailUrl: String?) {
-    val armAngle = animateFloatAsState(if (isPlaying) 12f else -16f, tween(500), label = "vinyl_arm")
     val scope = rememberCoroutineScope()
     val offset = remember { Animatable(0f) }
     var dragging by remember { mutableStateOf(false) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var busy by remember { mutableStateOf(false) }
+    val armOnRecord = isPlaying && !dragging && !busy
+    val armAngle = animateFloatAsState(
+        targetValue = if (armOnRecord) 12f else -16f,
+        animationSpec = tween(if (dragging) 180 else 500),
+        label = "vinyl_arm",
+    )
     val currentTrack by rememberUpdatedState(trackKey)
     val currentImageReady by rememberUpdatedState(imageReady)
     val previous by rememberUpdatedState(onPrevious)
@@ -61,7 +65,9 @@ internal fun VinylRecordCover(bitmap: ImageBitmap?, title: String?, maxDiscSize:
         val reserved = 64.dp
         val discSize = minOf(maxDiscSize, maxWidth, (maxHeight - reserved).coerceAtLeast(0.dp))
         Box(Modifier.size(discSize, discSize + reserved)
-            .then(if (swipeSongs && onShowLyrics != null) Modifier.clickable(enabled = !busy, onClick = onShowLyrics) else Modifier)
+            .then(if (swipeSongs && onShowLyrics != null) {
+                Modifier.clickable(enabled = !busy, interactionSource = null, indication = null, onClick = onShowLyrics)
+            } else Modifier)
             .then(if (swipeSongs) Modifier.pointerInput(screenWidth) {
                 detectHorizontalDragGestures(
                     onDragStart = { if (!busy) { dragging = true; dragOffset = offset.value } },

@@ -39,6 +39,8 @@ internal fun LocalMusicPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit,
         onTrackClick = { viewModel.playTrackWithMode(it, tracks) },
         onPlayAllClick = { songs -> songs.firstOrNull()?.let { viewModel.playTrackWithMode(it, songs) } },
         onShuffleClick = { viewModel.shufflePlaylist(it) },
+        onPlayNext = viewModel::addToPlayNext,
+        onDownload = { viewModel.downloadCurrentTrack(it) },
         onCheckTrackLiked = { if (OfflineLibrary.hasNetwork()) viewModel.trackLiked(it) else Result.failure(Exception("当前无网络")) },
         onSetTrackLiked = { track, liked -> viewModel.setTrackLiked(track, liked) },
         onShare = { track -> context.startActivity(android.content.Intent.createChooser(android.content.Intent(android.content.Intent.ACTION_SEND)

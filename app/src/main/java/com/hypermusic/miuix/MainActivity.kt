@@ -94,6 +94,7 @@ import top.yukonga.miuix.kmp.utils.PressFeedbackType
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.lyrics.LyricExclusionRules
+import com.hypermusic.miuix.ui.components.PlaylistSheetLayout
 import com.hypermusic.miuix.ui.components.PlayerBar
 import com.hypermusic.miuix.ui.pages.AboutPage
 import com.hypermusic.miuix.ui.pages.AccountInfo
@@ -478,6 +479,14 @@ fun MainScreen(
 
     SharedTransitionLayout {
     val coverCorners = remember { com.hypermusic.miuix.ui.components.CoverCorners() }
+    var trackForPlaylistPicker by remember { mutableStateOf<com.hypermusic.miuix.data.model.Track?>(null) }
+    var showPlaylistPicker by remember { mutableStateOf(false) }
+    val openPlaylistPicker: (com.hypermusic.miuix.data.model.Track) -> Unit = remember {
+        { track ->
+            trackForPlaylistPicker = track
+            showPlaylistPicker = true
+        }
+    }
     val playerCoverDrag = remember { com.hypermusic.miuix.ui.components.PlayerCoverDragState() }
     Box(modifier = Modifier
         .fillMaxSize()
@@ -503,6 +512,7 @@ fun MainScreen(
                 com.hypermusic.miuix.ui.components.LocalMiniPlayerCoverVisible provides
                     if (screen == currentScreen) !showPlayerPage else null,
                 com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
+                com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker provides openPlaylistPicker,
             ) {
             when (screen) {
                 is Screen.Main -> {
@@ -608,7 +618,7 @@ fun MainScreen(
                                             LazyColumn(
                                                 state = listState,
                                                 modifier = Modifier.fillMaxWidth(),
-                                                contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                                contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                             ) {
                                                 items(viewModel.currentPlaylist) { track ->
                                                     Card(
@@ -639,7 +649,7 @@ fun MainScreen(
                                         }
                                         FloatingActionButton(
                                             onClick = { shouldScrollToCurrent = true },
-                                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                            modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                                         ) {
                                             Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                                         }
@@ -1074,7 +1084,7 @@ fun MainScreen(
                                         LazyColumn(
                                             state = listState,
                                             modifier = Modifier.fillMaxWidth(),
-                                            contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                            contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                         ) {
                                             items(viewModel.currentPlaylist) { track ->
                                                 Card(
@@ -1105,7 +1115,7 @@ fun MainScreen(
                                     }
                                     FloatingActionButton(
                                         onClick = { shouldScrollToCurrent = true },
-                                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                        modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                                     ) {
                                         Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                                     }
@@ -1321,7 +1331,7 @@ fun MainScreen(
                                     LazyColumn(
                                         state = listState,
                                         modifier = Modifier.fillMaxWidth(),
-                                        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                        contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                     ) {
                                         items(viewModel.currentPlaylist) { track ->
                                             Card(
@@ -1352,7 +1362,7 @@ fun MainScreen(
                                 }
                                 FloatingActionButton(
                                     onClick = { shouldScrollToCurrent = true },
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                                 ) {
                                     Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                                 }
@@ -1477,7 +1487,7 @@ fun MainScreen(
                                     LazyColumn(
                                         state = listState,
                                         modifier = Modifier.fillMaxWidth(),
-                                        contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                        contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                     ) {
                                         items(viewModel.currentPlaylist) { track ->
                                             Card(
@@ -1508,7 +1518,7 @@ fun MainScreen(
                                 }
                                 FloatingActionButton(
                                     onClick = { shouldScrollToCurrent = true },
-                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                    modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                                 ) {
                                     Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                                 }
@@ -1571,6 +1581,7 @@ fun MainScreen(
                             },
                             onCheckTrackLiked = { track -> viewModel.trackLiked(track) },
                             onSetTrackLiked = { track, liked -> viewModel.setTrackLiked(track, liked) },
+                            onPlayNext = viewModel::addToPlayNext,
                             onDownload = { track -> viewModel.downloadCurrentTrack(track) },
                             onDownloadCover = { selected -> viewModel.downloadCover(selected) },
 
@@ -2000,7 +2011,7 @@ fun MainScreen(
                                 LazyColumn(
                                     state = artistPlaylistListState,
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                 ) {
                                     items(viewModel.currentPlaylist) { track ->
                                         Card(
@@ -2031,7 +2042,7 @@ fun MainScreen(
                             }
                             FloatingActionButton(
                                 onClick = { artistShouldScrollToCurrent = true },
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                             ) {
                                 Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                             }
@@ -2067,6 +2078,7 @@ fun MainScreen(
                                 android.widget.Toast.makeText(context, message, android.widget.Toast.LENGTH_SHORT).show()
                             }
                         },
+                        onPlayNext = viewModel::addToPlayNext,
                         onDownload = { track -> viewModel.downloadCurrentTrack(track) },
                         onDownloadCover = { selected -> viewModel.downloadCover(selected) },
 
@@ -2183,7 +2195,7 @@ fun MainScreen(
                                 LazyColumn(
                                     state = albumPlaylistListState,
                                     modifier = Modifier.fillMaxWidth(),
-                                    contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
+                                    contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                                 ) {
                                     items(viewModel.currentPlaylist) { track ->
                                         Card(
@@ -2214,7 +2226,7 @@ fun MainScreen(
                             }
                             FloatingActionButton(
                                 onClick = { albumShouldScrollToCurrent = true },
-                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = 24.dp)
+                                modifier = Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = PlaylistSheetLayout.fabBottomMargin)
                             ) {
                                 Icon(imageVector = Icons.Rounded.MyLocation, contentDescription = "定位到当前歌曲", tint = MiuixTheme.colorScheme.onPrimary)
                             }
@@ -2258,6 +2270,7 @@ fun MainScreen(
                         },
                         onCheckTrackLiked = { viewModel.trackLiked(it) },
                         onSetTrackLiked = { track, liked -> viewModel.setTrackLiked(track, liked) },
+                        onPlayNext = viewModel::addToPlayNext,
                         onDownload = { viewModel.downloadCurrentTrack(it) },
                         onDownloadCover = { selected -> viewModel.downloadCover(selected) },
 
@@ -2343,13 +2356,14 @@ fun MainScreen(
             isVisible = showPlayerPage,
             coverDrag = playerCoverDrag,
             onDismiss = { showPlayerPage = false },
-            enableSwipeToDismiss = !isPlayerDrawerOpen
+            enableSwipeToDismiss = !isPlayerDrawerOpen && trackForPlaylistPicker == null
         ) {
             androidx.compose.runtime.CompositionLocalProvider(
                 com.hypermusic.miuix.ui.components.LocalCoverTransitionScope provides this@SharedTransitionLayout,
                 com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope provides this,
                 com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners,
                 com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
+                com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker provides openPlaylistPicker,
             ) {
                 val context = LocalContext.current
                 PlayerPage(
@@ -2445,6 +2459,16 @@ fun MainScreen(
             }
         }
         com.hypermusic.miuix.ui.pages.PlayerCoverDragOverlay(playerCoverDrag)
+        trackForPlaylistPicker?.let { track ->
+            // Register this overlay when opened so it is layered above the existing More sheet.
+            com.hypermusic.miuix.ui.pages.AddTrackToPlaylistSheet(
+                show = showPlaylistPicker,
+                track = track,
+                onDismiss = { showPlaylistPicker = false },
+                onDismissFinished = { if (!showPlaylistPicker) trackForPlaylistPicker = null },
+                onSaved = viewModel::onTracksAddedToPlaylists,
+            )
+        }
         com.hypermusic.miuix.ui.pages.DownloadSheet()
     }
 }

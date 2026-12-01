@@ -58,6 +58,7 @@ import top.yukonga.miuix.kmp.basic.Switch
 import top.yukonga.miuix.kmp.basic.TabRowWithContour
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.preference.RadioButtonPreference
+import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.icon.MiuixIcons
@@ -191,16 +192,6 @@ fun PlayPageSettingsPage(
                             }
                         }
                     )
-                    if (coverStyleTab == 1) {
-                        RadioButtonPreference(
-                            title = "卡片封面（车机布局）",
-                            selected = currentCoverStyle == 2,
-                            onClick = {
-                                largeScreenCoverStyle = 2
-                                ThemeSettings.updateLargeScreenCoverStyle(2)
-                            }
-                        )
-                    }
                     RadioButtonPreference(
                         title = "黑胶唱片",
                         selected = currentCoverStyle == 3,
@@ -242,8 +233,14 @@ fun PlayPageSettingsPage(
                             onSelectedIndexChange = { ThemeSettings.updateVinylSwipeAction(it) }
                         )
                     }
-                    // 卡片和车机布局共用圆形封面与旋转设置。
-                    if (currentCoverStyle == 0 || (coverStyleTab == 1 && currentCoverStyle == 2)) {
+                    if (currentCoverStyle == 0) {
+                        if (coverStyleTab == 1) {
+                            SwitchPreference(
+                                title = "适配车机布局",
+                                checked = ThemeSettings.largeScreenCarLayout,
+                                onCheckedChange = ThemeSettings::updateLargeScreenCarLayout,
+                            )
+                        }
                         BasicComponent(
                             title = "使用圆形封面",
                             endActions = {
