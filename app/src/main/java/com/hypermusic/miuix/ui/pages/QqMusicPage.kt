@@ -15,7 +15,9 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -23,6 +25,9 @@ import com.hypermusic.miuix.data.api.QqMusicApi
 import com.hypermusic.miuix.data.model.RecommendPlaylist
 import com.hypermusic.miuix.ui.FeedBottomPads
 import com.hypermusic.miuix.ui.components.BlurredBar
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
+import com.hypermusic.miuix.ui.components.recommendationRowPadding
+import com.hypermusic.miuix.ui.components.LocalMusicCard
 import com.hypermusic.miuix.ui.components.PlatformSwitch
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
@@ -48,6 +53,8 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
     val scrollBehavior = MiuixScrollBehavior()
     val pullToRefreshState = rememberPullToRefreshState()
     val blurBackdrop = rememberPageBlurBackdrop()
+    var category by rememberSaveable { mutableStateOf(CollectionCategory.All) }
+    val listState = if (tab == 0) rememberLazyListState() else rememberCollectionListState(category)
     val tabActive = com.hypermusic.miuix.ui.components.LocalMainTabActive.current
     val loggedIn = QqMusicApi.currentAccount() != null
     LaunchedEffect(tab, QqMusicApi.dataAccountId, tabActive) {
@@ -60,12 +67,17 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
     val features = viewModel.qqHomeFeatures
     val error = if (tab == 0) viewModel.qqHomeError else viewModel.qqFavoriteError
     val loading = if (tab == 0) viewModel.qqHomeLoading else viewModel.qqFavoriteLoading
+    val railInset = LocalWideNavigationStartInset.current
     Scaffold(topBar = {
-        BlurredBar(backdrop = blurBackdrop) {
-            TopAppBar(title = if (tab == 0) "推荐" else "我的收藏", largeTitle = if (tab == 0) "推荐" else "我的收藏",
-                actions = { com.hypermusic.miuix.ui.components.SearchPlatformActions(onSearchClick, showSearchAction && (tab != 0 || scrollBehavior.state.collapsedFraction >= 0.99f)) }, scrollBehavior = scrollBehavior,
-                color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                defaultWindowInsetsPadding = false)
+        if (tab == 0) {
+            BlurredBar(backdrop = blurBackdrop) {
+                TopAppBar(title = "推荐",
+                    actions = { com.hypermusic.miuix.ui.components.SearchPlatformActions(onSearchClick, showSearchAction && scrollBehavior.state.collapsedFraction >= 0.99f) }, scrollBehavior = scrollBehavior,
+                    color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
+                    defaultWindowInsetsPadding = false, contentStartPadding = railInset)
+            }
+        } else {
+            CollectionTopBar(category, { category = it }, scrollBehavior, blurBackdrop, onSearchClick, showSearchAction)
         }
     }) { padding ->
         PullToRefresh(
@@ -77,17 +89,18 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
             refreshTexts = listOf("继续下拉以刷新", "松手后刷新", "正在刷新...", "刷新成功"),
             modifier = Modifier.padding(top = pageViewportTopInset(padding.calculateTopPadding())).pageLayerBackdrop(blurBackdrop)
         ) {
-        LazyColumn(modifier = Modifier.fillMaxSize().overScrollVertical().nestedScroll(scrollBehavior.nestedScrollConnection),
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize()
+            .padding(start = if (tab == 0) 0.dp else railInset)
+            .overScrollVertical().nestedScroll(scrollBehavior.nestedScrollConnection),
             contentPadding = if (tab == 0) PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding()) + 8.dp, bottom = FeedBottomPads.More)
                 else PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding()) + 12.dp, bottom = FeedBottomPads.More),
             overscrollEffect = null) {
-            if (tab == 1) item { com.hypermusic.miuix.ui.components.LocalMusicCard(onLocalMusicClick) }
             if (tab == 0) {
                 if (showSearchAction) item { SearchEntry(onSearchClick) }
-                item { SmallTitle("专属推荐") }
+                item { SmallTitle("专属推荐", Modifier.padding(start = railInset)) }
                 item {
                     LazyRow(modifier = Modifier.padding(bottom = 12.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        contentPadding = recommendationRowPadding()) {
                         val visibleFeatures = QqMusicApi.HomeFeature.entries.filter {
                             loggedIn || it != QqMusicApi.HomeFeature.DAILY
                         }
@@ -147,33 +160,40 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
             } else if (!loggedIn) {
                 item { Card(onClick = onLoginClick, pressFeedbackType = PressFeedbackType.Sink, modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp)) { BasicComponent(title = "登录QQ音乐", summary = "登录后查看个人歌单") } }
             }
-            if (loading) item { Text("正在加载…", modifier = Modifier.padding(16.dp)) }
-            error?.let { message -> item { Text(message, modifier = Modifier.padding(16.dp)) } }
-            if (tab != 0 && loggedIn) {
+            val statusInset = if (tab == 0) railInset else 0.dp
+            if (loading) item { Text("正在加载…", modifier = Modifier.padding(start = statusInset).padding(16.dp)) }
+            error?.let { message -> item { Text(message, modifier = Modifier.padding(start = statusInset).padding(16.dp)) } }
+            if (tab != 0) {
                 val personal = playlists.filter { it.isPersonalCollection }.map { playlist ->
                     playlist.copy(title = com.hypermusic.miuix.data.model.displayQqLikedPlaylistTitle(playlist.title, QqMusicApi.accountName))
                 }
                 val others = playlists.filterNot { it.isPersonalCollection }
-                item { SmallTitle("个人收藏") }
-                if (personal.isEmpty() && !loading) {
-                    item { Text("暂无收藏的音乐", modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)) }
+                if (category.includes(CollectionCategory.Personal)) {
+                    if (category == CollectionCategory.All) item { SmallTitle("个人收藏") }
+                    if (loggedIn) {
+                        if (personal.isEmpty() && !loading && error == null) item { CollectionMessage("暂无收藏的音乐") }
+                        items(personal, key = { "playlist:${it.id}" }) { playlist ->
+                            UserPlaylistCard(playlist = playlist,
+                                onClick = { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) },
+                                modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
+                        }
+                    }
+                    item { LocalMusicCard(onLocalMusicClick) }
                 }
-                items(personal, key = { "playlist:${it.id}" }) { playlist ->
-                    UserPlaylistCard(playlist = playlist,
-                        onClick = { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) },
-                        modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
-                }
-                if (others.isNotEmpty()) {
-                    item { SmallTitle("歌单") }
+                if (loggedIn && category.includes(CollectionCategory.Playlists)) {
+                    if (category == CollectionCategory.All && others.isNotEmpty()) item { SmallTitle("歌单") }
+                    if (category == CollectionCategory.Playlists && others.isEmpty() && !loading && error == null) item { CollectionMessage("暂无歌单") }
                     items(others, key = { "playlist:${it.id}" }) { playlist ->
                         UserPlaylistCard(playlist = playlist,
                             onClick = { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) },
                             modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp))
                     }
                 }
-                if (viewModel.qqFavoriteAlbums.isNotEmpty()) {
-                    item { SmallTitle("专辑") }
+                if (loggedIn && category.includes(CollectionCategory.Albums)) {
+                    if (category == CollectionCategory.All && viewModel.qqFavoriteAlbums.isNotEmpty()) item { SmallTitle("专辑") }
+                    if (category == CollectionCategory.Albums && viewModel.qqFavoriteAlbums.isEmpty() && !loading && error == null) {
+                        item { CollectionMessage("暂无收藏的专辑") }
+                    }
                     items(viewModel.qqFavoriteAlbums, key = { "album:${it.id}" }) { album ->
                         UserAlbumCard(album = album, isQq = true,
                             onClick = { onAlbumClick(album.id, album.picUrl) },
@@ -187,7 +207,7 @@ fun QqMusicPage(tab: Int, viewModel: MusicPlayerViewModel, onPlaylistClick: (Str
 }
 
 @Composable
-fun QqLoginPage(onBack: () -> Unit, onSuccess: () -> Unit) {
+fun QqLoginPage(onBack: () -> Unit, onSuccess: () -> Unit, onImportBackup: (() -> Unit)? = null) {
     var showImport by remember { mutableStateOf(false) }
     val initialCredentialImport = remember { com.hypermusic.miuix.ui.scan.CredentialImportController.completed }
     val credentialImport = com.hypermusic.miuix.ui.scan.CredentialImportController.completed
@@ -270,6 +290,7 @@ fun QqLoginPage(onBack: () -> Unit, onSuccess: () -> Unit) {
             qrBitmap = bitmap, qqBackground = true, statusText = status, statusCode = statusCode,
             context = context,
             onImportClick = { showImport = true },
+            onImportBackup = onImportBackup,
             onTimeout = { generation++ }
         )
         LoginCredentialSheet(

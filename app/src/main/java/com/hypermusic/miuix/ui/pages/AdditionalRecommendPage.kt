@@ -50,6 +50,7 @@ internal fun AdditionalRecommendPage(platform: MusicPlatform, recommendations: A
     }
     Scaffold(topBar = { BlurredBar(backdrop = backdrop) {
         TopAppBar(title = "推荐", largeTitle = "推荐", scrollBehavior = behavior, defaultWindowInsetsPadding = false,
+            contentStartPadding = LocalWideNavigationStartInset.current,
             actions = { SearchPlatformActions(onSearch, showSearchAction && behavior.state.collapsedFraction > .99f) })
     } }) { padding ->
         PullToRefresh(isRefreshing = loading, onRefresh = { refreshRevision++ }, pullToRefreshState = refresh,
@@ -58,11 +59,14 @@ internal fun AdditionalRecommendPage(platform: MusicPlatform, recommendations: A
             modifier = Modifier.padding(top = pageViewportTopInset(padding.calculateTopPadding())).pageLayerBackdrop(backdrop)) {
             LazyColumn(state = listState, modifier = Modifier.fillMaxSize().overScrollVertical()
                 .nestedScroll(behavior.nestedScrollConnection), contentPadding = PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding()), bottom = FeedBottomPads.More), overscrollEffect = null) {
-                home.error?.let { message -> item { Text(message, Modifier.padding(16.dp), color = MiuixTheme.colorScheme.error) } }
+                home.error?.let { message -> item {
+                    Text(message, Modifier.padding(start = LocalWideNavigationStartInset.current).padding(16.dp),
+                        color = MiuixTheme.colorScheme.error)
+                } }
                 if (home.large.isNotEmpty()) {
-                    item { SmallTitle("专属推荐") }
+                    item { SmallTitle("专属推荐", Modifier.padding(start = LocalWideNavigationStartInset.current)) }
                     item {
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(horizontal = 12.dp)) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = recommendationRowPadding()) {
                             items(home.large, key = { it.id }) { card ->
                                 PlayModeCard(title = card.title, subtitle = card.subtitle,
                                     gradientColor = MiuixTheme.colorScheme.primary, onClick = { open(card) },

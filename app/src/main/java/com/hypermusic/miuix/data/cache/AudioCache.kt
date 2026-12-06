@@ -6,8 +6,15 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 import androidx.media3.datasource.cache.ContentMetadata
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.datasource.cache.CacheDataSource
 import com.google.gson.Gson
 import com.hypermusic.miuix.data.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.runInterruptible
 
 /** 整个进程共享同一个 Media3 缓存实例，避免目录锁冲突。 */
 @androidx.annotation.OptIn(UnstableApi::class)
@@ -62,4 +69,33 @@ object AudioCache {
 
     fun key(source: String, id: String, format: String): String =
         "audio:$source:$id:$format"
+
+    internal suspend fun preload(context: Context, track: Track, url: String, format: String, limit: Long,
+        upstream: DataSource.Factory): Long {
+        val job = currentCoroutineContext()
+        return runInterruptible(Dispatchers.IO) {
+            val cacheKey = key(track.source, track.id, format)
+            val cache = get(context)
+            val length = ContentMetadata.getContentLength(cache.getContentMetadata(cacheKey))
+            val target = if (length > 0) minOf(limit, length) else limit
+            // Only fill a missing prefix. The playback data source can reuse it even on a partial download.
+            val position = cache.getCachedLength(cacheKey, 0, target).coerceAtLeast(0)
+            if (position >= target) return@runInterruptible position
+            val source = CacheDataSource.Factory().setCache(cache).setUpstreamDataSourceFactory(upstream).createDataSource()
+            var total = position
+            try {
+                source.open(DataSpec.Builder().setUri(url).setKey(cacheKey).setPosition(position).build())
+                val buffer = ByteArray(64 * 1024)
+                while (total < target) {
+                    job.ensureActive()
+                    val read = source.read(buffer, 0, minOf(buffer.size.toLong(), target - total).toInt())
+                    if (read < 0) break
+                    total += read
+                }
+                total
+            } finally {
+                source.close()
+            }
+        }
+    }
 }

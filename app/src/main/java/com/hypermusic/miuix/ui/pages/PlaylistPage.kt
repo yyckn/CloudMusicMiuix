@@ -2,7 +2,6 @@ package com.hypermusic.miuix.ui.pages
 import com.hypermusic.miuix.ui.components.pageViewportTopInset
 import com.hypermusic.miuix.ui.components.pageScrollTopInset
 
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -25,16 +24,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.ui.graphics.Color
-import com.hypermusic.miuix.ui.components.BlurredBar
+import com.hypermusic.miuix.ui.components.LocalMusicCard
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
 import com.hypermusic.miuix.ui.components.sharedCover
@@ -52,7 +50,6 @@ import top.yukonga.miuix.kmp.basic.PullToRefresh
 import top.yukonga.miuix.kmp.basic.Scaffold
 import top.yukonga.miuix.kmp.basic.SmallTitle
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.TopAppBar
 import top.yukonga.miuix.kmp.basic.rememberPullToRefreshState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.PressFeedbackType
@@ -73,6 +70,8 @@ fun PlaylistPage(
     modifier: Modifier = Modifier
 ) {
     val scrollBehavior = MiuixScrollBehavior()
+    var category by rememberSaveable { mutableStateOf(CollectionCategory.All) }
+    val listState = rememberCollectionListState(category)
     var isRefreshing by remember { mutableStateOf(false) }
     val pullToRefreshState = rememberPullToRefreshState()
 
@@ -107,134 +106,73 @@ fun PlaylistPage(
 
     Scaffold(
         topBar = {
-            BlurredBar(backdrop = blurBackdrop) {
-                TopAppBar(
-                    actions = { com.hypermusic.miuix.ui.components.SearchPlatformActions(onSearchClick, showSearchAction) },
-                    title = "我的收藏",
-                    largeTitle = "我的收藏",
-                    color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
-                    scrollBehavior = scrollBehavior,
-                    defaultWindowInsetsPadding = false
-                )
-            }
+            CollectionTopBar(category, { category = it }, scrollBehavior, blurBackdrop, onSearchClick, showSearchAction)
         }
     ) { paddingValues ->
-        if (!isLoggedIn) {
-            Column(
+        val topPadding = paddingValues.calculateTopPadding()
+        val collectionList: @Composable () -> Unit = {
+            LazyColumn(
+                state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(top = paddingValues.calculateTopPadding() + 12.dp)
-                    .pageLayerBackdrop(blurBackdrop)
+                    .padding(start = LocalWideNavigationStartInset.current)
+                    .overScrollVertical()
+                    .nestedScroll(scrollBehavior.nestedScrollConnection),
+                contentPadding = PaddingValues(top = pageScrollTopInset(topPadding) + 12.dp, bottom = FeedBottomPads.More),
+                overscrollEffect = null,
             ) {
-                com.hypermusic.miuix.ui.components.LocalMusicCard(onLocalMusicClick)
-                Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text(
-                    text = "登录后即可查看我的收藏",
-                    fontSize = 16.sp,
-                    color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                )
+                val cardModifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)
+                if (category.includes(CollectionCategory.Personal)) {
+                    if (category == CollectionCategory.All) item { SmallTitle("个人收藏") }
+                    if (isLoggedIn) {
+                        if (likedPlaylists.isEmpty()) item { CollectionMessage("暂无收藏的音乐") }
+                        items(likedPlaylists) { playlist ->
+                            UserPlaylistCard(playlist, { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) }, cardModifier)
+                        }
+                        item {
+                            UserPlaylistCard(
+                                cloudDiskPlaylist,
+                                { onPlaylistClick(cloudDiskPlaylist.id, cloudDiskPlaylist.coverImgUrl, cloudDiskPlaylist.title) },
+                                cardModifier,
+                            )
+                        }
+                    }
+                    item { LocalMusicCard(onLocalMusicClick) }
+                }
+                if (!isLoggedIn) {
+                    item { CollectionMessage("登录后即可查看收藏") }
+                } else {
+                    if (category.includes(CollectionCategory.Playlists)) {
+                        if (category == CollectionCategory.All && otherPlaylists.isNotEmpty()) item { SmallTitle("歌单") }
+                        if (category == CollectionCategory.Playlists && otherPlaylists.isEmpty()) item { CollectionMessage("暂无歌单") }
+                        items(otherPlaylists) { playlist ->
+                            UserPlaylistCard(playlist, { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) }, cardModifier)
+                        }
+                    }
+                    if (category.includes(CollectionCategory.Albums)) {
+                        if (category == CollectionCategory.All && userAlbums.isNotEmpty()) item { SmallTitle("专辑") }
+                        if (category == CollectionCategory.Albums && userAlbums.isEmpty()) item { CollectionMessage("暂无收藏的专辑") }
+                        items(userAlbums) { album ->
+                            UserAlbumCard(album, onClick = { onNavigateToAlbum(album.id, album.picUrl) }, modifier = cardModifier)
+                        }
+                    }
                 }
             }
-        } else {
+        }
+        val listModifier = Modifier.padding(top = pageViewportTopInset(topPadding)).pageLayerBackdrop(blurBackdrop)
+        if (isLoggedIn) {
             PullToRefresh(
                 isRefreshing = isRefreshing,
                 onRefresh = { isRefreshing = true },
                 pullToRefreshState = pullToRefreshState,
-                contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding())),
+                contentPadding = PaddingValues(top = pageScrollTopInset(topPadding)),
                 topAppBarScrollBehavior = scrollBehavior,
-                refreshTexts = listOf(
-                    "继续下拉以刷新",
-                    "松手后刷新",
-                    "正在刷新...",
-                    "刷新成功"
-                ),
-                modifier = Modifier
-                    .padding(top = pageViewportTopInset(paddingValues.calculateTopPadding()))
-                    .pageLayerBackdrop(blurBackdrop)
-            ) {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .overScrollVertical()
-                        .nestedScroll(scrollBehavior.nestedScrollConnection),
-                    // 更多垫高：迷你播放器 + 底部导航
-                    contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()) + 12.dp, bottom = FeedBottomPads.More),
-                    overscrollEffect = null
-                ) {
-                    item { com.hypermusic.miuix.ui.components.LocalMusicCard(onLocalMusicClick) }
-
-                    // 个人收藏
-                    item { SmallTitle("个人收藏") }
-
-                    // XXX收藏的音乐
-                    if (likedPlaylists.isEmpty()) {
-                        item {
-                            Text(
-                                text = "暂无收藏的音乐",
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp),
-                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
-                            )
-                        }
-                    } else {
-                        items(likedPlaylists) { playlist ->
-                            UserPlaylistCard(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) },
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp)
-                            )
-                        }
-                    }
-
-                    // 音乐云盘
-                    item {
-                        UserPlaylistCard(
-                            playlist = cloudDiskPlaylist,
-                            onClick = {
-                                onPlaylistClick(
-                                    cloudDiskPlaylist.id,
-                                    cloudDiskPlaylist.coverImgUrl,
-                                    cloudDiskPlaylist.title
-                                )
-                            },
-                            modifier = Modifier
-                                .padding(horizontal = 12.dp)
-                                .padding(bottom = 12.dp)
-                        )
-                    }
-
-                    // 歌单（含收藏的他人歌单）：无内容时隐藏标题
-                    if (otherPlaylists.isNotEmpty()) {
-                        item { SmallTitle("歌单") }
-                        items(otherPlaylists) { playlist ->
-                            UserPlaylistCard(
-                                playlist = playlist,
-                                onClick = { onPlaylistClick(playlist.id, playlist.coverImgUrl, playlist.title) },
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp)
-                            )
-                        }
-                    }
-
-                    // 专辑：无内容时隐藏标题
-                    if (userAlbums.isNotEmpty()) {
-                        item { SmallTitle("专辑") }
-                        items(userAlbums) { album ->
-                            UserAlbumCard(
-                                album = album,
-                                onClick = { onNavigateToAlbum(album.id, album.picUrl) },
-                                modifier = Modifier
-                                    .padding(horizontal = 12.dp)
-                                    .padding(bottom = 12.dp)
-                            )
-                        }
-                    }
-                }
-            }
+                refreshTexts = listOf("继续下拉以刷新", "松手后刷新", "正在刷新...", "刷新成功"),
+                modifier = listModifier,
+                content = collectionList,
+            )
+        } else {
+            Box(listModifier) { collectionList() }
         }
     }
 }

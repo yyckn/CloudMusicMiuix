@@ -17,6 +17,7 @@ import com.google.gson.Gson
 import com.google.gson.JsonObject
 import com.google.gson.JsonArray
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import android.util.Log
 import kotlinx.coroutines.GlobalScope
 import kotlinx.coroutines.launch
@@ -1056,82 +1057,87 @@ object NeteaseApi {
     }
 
     suspend fun searchSongs(keyword: String, page: Int = 1): Result<List<Track>> = withContext(Dispatchers.IO) {
-        try {
-            ensureCookie()
-            val url = "https://music.163.com/api/search/pc"
-            val offset = 20 * (page - 1)
-
-            val body = FormBody.Builder()
-                .add("s", keyword)
-                .add("offset", offset.toString())
-                .add("limit", "20")
-                .add("type", "1")
-                .build()
-
-            val request = Request.Builder()
-                .url(url)
-                .post(body)
+        if (keyword.isBlank()) return@withContext Result.success(emptyList())
+        val offset = 20 * (page.coerceAtLeast(1) - 1)
+        fun search(url: String, body: FormBody): List<Track> {
+            val request = Request.Builder().url(url).post(body)
                 .header("Referer", "https://music.163.com")
-                .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36")
+                .header("User-Agent", "Mozilla/5.0")
                 .header("Cookie", cookies)
                 .build()
-
-            val response = client.newCall(request).execute()
-            if (!response.isSuccessful) {
-                return@withContext Result.failure(Exception("HTTP ${response.code}"))
+            return client.newCall(request).execute().use { response ->
+                check(response.isSuccessful) { "搜索请求失败（HTTP ${response.code}）" }
+                val json = gson.fromJson(response.body?.string(), JsonObject::class.java) ?: error("搜索结果为空")
+                parseSongSearch(json)
             }
-            val responseBody = response.body?.string()
-            if (responseBody.isNullOrEmpty()) {
-                return@withContext Result.failure(Exception("Empty response"))
-            }
-            val json = gson.fromJson(responseBody, JsonObject::class.java)
-                ?: return@withContext Result.failure(Exception("Failed to parse JSON"))
-
-            if (!json.has("result")) {
-                return@withContext Result.failure(Exception("No result field in response"))
-            }
-
-            val result = json.getAsJsonObject("result")
-            if (!result.has("songs")) {
-                return@withContext Result.failure(Exception("No songs field in result"))
-            }
-
-            val songsArray = result.getAsJsonArray("songs")
-            val tracks = mutableListOf<Track>()
-            for (i in 0 until songsArray.size()) {
-                val song = songsArray.get(i).asJsonObject
-                val artists = song.getAsJsonArray("artists")
-                val artistNames = mutableListOf<String>()
-                for (j in 0 until artists.size()) {
-                    val artist = artists.get(j).asJsonObject
-                    if (artist.has("name") && !artist.get("name").isJsonNull) {
-                        artistNames.add(artist.get("name").asString)
-                    }
-                }
-                val artistName = formatArtistNames(artistNames)
-                val artistId = if (artists.size() > 0) artists.get(0).asJsonObject.get("id").asLong else 0L
-                val album = song.getAsJsonObject("album")
-
-                tracks.add(
-                    Track(
-                        id = "netrack_${song.get("id").asLong}",
-                        title = song.get("name").asString,
-                        artist = artistName,
-                        artistId = "neartist_$artistId",
-                        album = album.get("name").asString,
-                        albumId = "nealbum_${album.get("id").asLong}",
-                        sourceUrl = "https://music.163.com/#/song?id=${song.get("id").asLong}",
-                        imgUrl = album.get("picUrl").asString,
-                        duration = if (song.has("duration")) song.get("duration").asLong else 0L,
-                        isVip = if (song.has("fee")) song.get("fee").asInt == 1 else false,
-                        artistNames = artistNames
-                    )
-                )
-            }
-            Result.success(tracks)
-        } catch (e: Exception) {
-            Result.failure(e)
         }
+
+        val query = JsonObject().apply {
+            addProperty("s", keyword)
+            addProperty("offset", offset)
+            addProperty("limit", 20)
+            addProperty("type", 1)
+            addProperty("total", true)
+        }
+        try {
+            ensureCookie()
+            val params = NeteaseCrypto.eapi("/api/cloudsearch/pc", query.toString()).getValue("params")
+            Result.success(search("https://interface.music.163.com/eapi/cloudsearch/pc",
+                FormBody.Builder().add("params", params).build()))
+        } catch (error: kotlinx.coroutines.CancellationException) {
+            throw error
+        } catch (cloudError: Exception) {
+            kotlinx.coroutines.currentCoroutineContext().ensureActive()
+            val body = FormBody.Builder().add("s", keyword).add("offset", offset.toString())
+                .add("limit", "20").add("type", "1").build()
+            try {
+                Result.success(search("https://music.163.com/api/search/pc", body))
+            } catch (error: kotlinx.coroutines.CancellationException) {
+                throw error
+            } catch (legacyError: Exception) {
+                cloudError.addSuppressed(legacyError)
+                Result.failure(cloudError)
+            }
+        }
+    }
+
+    internal fun parseSongSearch(json: JsonObject): List<Track> {
+        fun JsonObject.text(key: String): String = get(key)?.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }
+            ?.asString?.trim().orEmpty()
+        fun JsonObject.number(key: String): Long? = get(key)?.takeIf { it.isJsonPrimitive }?.asString?.toLongOrNull()
+        fun JsonObject.array(key: String) = get(key)?.takeIf { it.isJsonArray }?.asJsonArray
+        fun JsonObject.obj(key: String) = get(key)?.takeIf { it.isJsonObject }?.asJsonObject
+
+        val code = json.number("code")
+        check(code == null || code == 200L) { "搜索请求失败（$code）" }
+        val result = json.obj("result") ?: error("搜索结果格式异常")
+        val songs = result.array("songs") ?: run {
+            check(result.number("songCount") == 0L || result.size() == 0) { "搜索结果格式异常" }
+            return emptyList()
+        }
+        val tracks = songs.mapNotNull { row ->
+            val song = row.takeIf { it.isJsonObject }?.asJsonObject ?: return@mapNotNull null
+            val id = song.number("id")?.takeIf { it > 0 } ?: return@mapNotNull null
+            val title = song.text("name").takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            val artists = (song.array("ar") ?: song.array("artists"))?.mapNotNull {
+                it.takeIf { it.isJsonObject }?.asJsonObject
+            }.orEmpty()
+            val names = artists.map { it.text("name") }.filter { it.isNotBlank() }
+            val ids = artists.map { "neartist_${it.number("id") ?: 0L}" }
+            val album = song.obj("al") ?: song.obj("album")
+            val translation = sequenceOf("tns", "transNames", "transName").flatMap { key ->
+                val values = song.array(key)
+                if (values == null) sequenceOf(song.text(key))
+                else values.asSequence().mapNotNull { it.takeIf { it.isJsonPrimitive && it.asJsonPrimitive.isString }?.asString?.trim() }
+            }.firstOrNull { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+            Track(id = "netrack_$id", title = title, artist = formatArtistNames(names),
+                artistId = ids.firstOrNull() ?: "neartist_0", album = album?.text("name").orEmpty(),
+                albumId = "nealbum_${album?.number("id") ?: 0L}", sourceUrl = "https://music.163.com/#/song?id=$id",
+                imgUrl = album?.text("picUrl").orEmpty(), duration = song.number("dt") ?: song.number("duration") ?: 0L,
+                isVip = song.number("fee") == 1L, artistNames = names, artistIds = ids, translatedTitle = translation)
+        }
+        check(songs.isEmpty || tracks.isNotEmpty()) { "搜索结果中的歌曲格式异常" }
+        return tracks
     }
 
     // 二维码登录相关API

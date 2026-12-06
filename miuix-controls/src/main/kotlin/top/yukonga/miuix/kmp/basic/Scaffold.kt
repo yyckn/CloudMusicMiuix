@@ -39,6 +39,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.material.GlassScaffold
 import top.yukonga.miuix.kmp.material.GlassBodyContent
 import top.yukonga.miuix.kmp.material.GlassTopBarHost
+import top.yukonga.miuix.kmp.material.LocalScaffoldBackgroundLayer
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.LocalDialogStates
 import top.yukonga.miuix.kmp.utils.LocalPopupStates
@@ -88,7 +89,7 @@ fun Scaffold(
     floatingToolbarPosition: ToolbarPosition = ToolbarPosition.BottomCenter,
     snackbarHost: @Composable () -> Unit = {},
     popupHost: @Composable () -> Unit = { MiuixPopupHost() },
-    containerColor: Color = MiuixTheme.colorScheme.surface,
+    containerColor: Color = if (LocalScaffoldBackgroundLayer.current != null) Color.Transparent else MiuixTheme.colorScheme.surface,
     contentWindowInsets: WindowInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout),
     content: @Composable (PaddingValues) -> Unit,
 ) {

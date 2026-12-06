@@ -11,6 +11,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
@@ -69,7 +72,8 @@ fun QrLoginPage(
     onBackClick: () -> Unit,
     onLoginSuccess: (String) -> Unit,
     context: Context,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onImportBackup: (() -> Unit)? = null,
 ) {
     var showImport by remember { mutableStateOf(false) }
     val initialCredentialImport = remember { com.hypermusic.miuix.ui.scan.CredentialImportController.completed }
@@ -170,6 +174,7 @@ fun QrLoginPage(
         QrLoginLayout(
             isLandscape = isLandscape, qrBitmap = qrBitmap, statusText = statusText, statusCode = statusCode,
             context = context, onImportClick = { showImport = true },
+            onImportBackup = onImportBackup,
             onTimeout = { generation++ }
         )
         LoginCredentialSheet(
@@ -219,6 +224,7 @@ internal fun QrLoginLayout(
     statusCode: Int,
     context: Context,
     onImportClick: () -> Unit,
+    onImportBackup: (() -> Unit)? = null,
     onTimeout: () -> Unit
 ) {
     // The providers do not supply a TTL. Replace the code after a conservative
@@ -236,6 +242,9 @@ internal fun QrLoginLayout(
             }
         }
     }
+    val scrollForBackup = if (onImportBackup != null) {
+        Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())
+    } else Modifier
     if (isLandscape) {
         Row(Modifier.fillMaxSize().padding(horizontal = 32.dp),
             horizontalArrangement = Arrangement.Center, verticalAlignment = Alignment.CenterVertically) {
@@ -243,17 +252,17 @@ internal fun QrLoginLayout(
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 QrCodeWithCountdown(qrBitmap, secondsRemaining, statusCode, qqBackground)
             }
-            Column(Modifier.weight(1f).padding(start = 32.dp),
+            Column(Modifier.weight(1f).then(scrollForBackup).padding(start = 32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                StatusSection(statusText, statusCode, qrBitmap, context, onImportClick)
+                StatusSection(statusText, statusCode, qrBitmap, context, onImportClick, onImportBackup)
             }
         }
     } else {
-        Column(Modifier.fillMaxSize().padding(horizontal = 32.dp),
+        Column(Modifier.fillMaxSize().then(scrollForBackup).padding(horizontal = 32.dp),
             horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             QrCodeWithCountdown(qrBitmap, secondsRemaining, statusCode, qqBackground)
             Spacer(Modifier.height(24.dp))
-            StatusSection(statusText, statusCode, qrBitmap, context, onImportClick)
+            StatusSection(statusText, statusCode, qrBitmap, context, onImportClick, onImportBackup)
         }
     }
 }
@@ -303,7 +312,8 @@ private fun StatusSection(
     statusCode: Int,
     qrBitmap: Bitmap?,
     context: Context,
-    onImportClick: () -> Unit
+    onImportClick: () -> Unit,
+    onImportBackup: (() -> Unit)?,
 ) {
     Text(
         text = statusText,
@@ -319,10 +329,18 @@ private fun StatusSection(
 
     SaveLoginQrButton(qrBitmap, context)
 
-    Spacer(modifier = Modifier.height(8.dp))
+    LoginImportButtons(onImportClick, onImportBackup)
+}
 
+@Composable
+internal fun LoginImportButtons(onImportClick: () -> Unit, onImportBackup: (() -> Unit)?) {
+    Spacer(modifier = Modifier.height(8.dp))
     Button(onClick = onImportClick, modifier = Modifier.fillMaxWidth()) {
         Text("导入登录信息")
+    }
+    if (onImportBackup != null) {
+        Spacer(modifier = Modifier.height(8.dp))
+        Button(onClick = onImportBackup, modifier = Modifier.fillMaxWidth()) { Text("导入备份文件") }
     }
     ScanCredentialQrButton()
 }

@@ -481,13 +481,25 @@ class MediaPlaybackService : MediaBrowserServiceCompat() {
         }
     }
 
-    private fun createPlayer(track: Track): ExoPlayer {
+    private fun audioUpstream(trackSource: String): androidx.media3.datasource.DataSource.Factory {
         val dataSourceFactory = OkHttpDataSource.Factory(okHttpClient).setUserAgent(USER_AGENT)
-        when ((currentAudioTrack ?: track).source) {
+        when (trackSource) {
             "qqmusic" -> dataSourceFactory.setDefaultRequestProperties(mapOf("Referer" to "https://y.qq.com/"))
             "netease" -> dataSourceFactory.setDefaultRequestProperties(mapOf("Referer" to "https://music.163.com"))
         }
-        val sourceFactory = androidx.media3.datasource.DefaultDataSource.Factory(this, dataSourceFactory)
+        return androidx.media3.datasource.DefaultDataSource.Factory(this, dataSourceFactory)
+    }
+
+    internal fun isReadyForPreload(track: Track): Boolean = currentTrack?.let { it.source == track.source && it.id == track.id } == true &&
+        player?.let { it.playbackState == Player.STATE_READY && it.isPlaying } == true
+
+    internal fun bufferedPositionForPreload(): Long = player?.bufferedPosition ?: 0L
+
+    internal suspend fun preloadAudio(track: Track, url: String, format: String, limitBytes: Long): Long =
+        AudioCache.preload(applicationContext, track, url, format, limitBytes, audioUpstream(track.source))
+
+    private fun createPlayer(track: Track): ExoPlayer {
+        val sourceFactory = audioUpstream((currentAudioTrack ?: track).source)
         val localFile = android.net.Uri.parse(currentUrl).scheme in setOf("file", "content")
         val cachedDataSource = if (currentIsPreview || localFile) null else runCatching {
             CacheDataSource.Factory().setCache(AudioCache.get(applicationContext))

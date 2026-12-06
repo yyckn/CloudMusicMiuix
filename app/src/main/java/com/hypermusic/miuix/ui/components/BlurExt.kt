@@ -20,6 +20,8 @@ import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
 import top.yukonga.miuix.kmp.blur.textureBlur
 import top.yukonga.miuix.kmp.blur.drawBackdrop
 import top.yukonga.miuix.kmp.shader.isRenderEffectSupported
+import top.yukonga.miuix.kmp.material.LocalScaffoldBackgroundLayer
+import top.yukonga.miuix.kmp.material.drawScaffoldBackground
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import com.hypermusic.miuix.ui.theme.LocalEnableBlur
 
@@ -27,8 +29,9 @@ import com.hypermusic.miuix.ui.theme.LocalEnableBlur
 fun rememberBlurBackdrop(enableBlur: Boolean): LayerBackdrop? {
     if (!enableBlur || !isRenderEffectSupported()) return null
     val surfaceColor = MiuixTheme.colorScheme.surface
+    val background = LocalScaffoldBackgroundLayer.current
     return rememberLayerBackdrop {
-        drawRect(surfaceColor)
+        drawScaffoldBackground(surfaceColor, background)
         drawContent()
     }
 }

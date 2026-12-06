@@ -11,7 +11,9 @@ import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.animation.core.animateFloatAsState
@@ -28,9 +30,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -45,6 +45,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.width
@@ -80,6 +83,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
@@ -96,6 +100,9 @@ import com.hypermusic.miuix.data.api.NeteaseApi
 import com.hypermusic.miuix.data.lyrics.LyricExclusionRules
 import com.hypermusic.miuix.ui.components.PlaylistSheetLayout
 import com.hypermusic.miuix.ui.components.PlayerBar
+import com.hypermusic.miuix.ui.components.FloatingPlayerHorizontalInset
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
+import com.hypermusic.miuix.ui.components.MainWideNavigation
 import com.hypermusic.miuix.ui.pages.AboutPage
 import com.hypermusic.miuix.ui.pages.AccountInfo
 import com.hypermusic.miuix.ui.pages.AlbumPage
@@ -132,6 +139,14 @@ import com.hypermusic.miuix.ui.theme.LocalEnableBlur
 import top.yukonga.miuix.kmp.blur.Backdrop
 import top.yukonga.miuix.kmp.blur.layerBackdrop
 import top.yukonga.miuix.kmp.blur.rememberLayerBackdrop
+import top.yukonga.miuix.kmp.glass.GlassNavigationBar
+import top.yukonga.miuix.kmp.glass.GlassNavigationBarDefaults
+import top.yukonga.miuix.kmp.glass.GlassNavigationItem
+import top.yukonga.miuix.kmp.glass.backdrop.Backdrop as SoftGlassBackdrop
+import top.yukonga.miuix.kmp.glass.backdrop.layerBackdrop as softGlassLayerBackdrop
+import top.yukonga.miuix.kmp.glass.backdrop.rememberLayerBackdrop as rememberSoftGlassLayerBackdrop
+import top.yukonga.miuix.kmp.material.LocalScaffoldBackgroundLayer
+import top.yukonga.miuix.kmp.material.drawScaffoldBackground
 import com.hypermusic.miuix.ui.components.PlayerBar
 import com.hypermusic.miuix.ui.components.SwipeablePlayerSheet
 import com.hypermusic.miuix.ui.navigation.Screen
@@ -145,15 +160,10 @@ import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.basic.NavigationBar
 import top.yukonga.miuix.kmp.basic.NavigationBarItem
-import top.yukonga.miuix.kmp.basic.NavigationRail
-import top.yukonga.miuix.kmp.basic.NavigationRailItem
 import top.yukonga.miuix.kmp.basic.Scaffold
-import top.yukonga.miuix.kmp.basic.NavigationRailValue
-import top.yukonga.miuix.kmp.basic.rememberNavigationRailState
 import top.yukonga.miuix.kmp.basic.IconButton
 import top.yukonga.miuix.kmp.basic.TextButton
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Home
 import top.yukonga.miuix.kmp.icon.extended.ListView
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Settings
@@ -161,10 +171,13 @@ import top.yukonga.miuix.kmp.icon.basic.Search
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import com.hypermusic.miuix.ui.components.DevelopmentVersionWarning
 import com.hypermusic.miuix.ui.components.shouldShowDevelopmentWarning
+import com.hypermusic.miuix.data.backup.HyperMusicBackup
+import com.hypermusic.miuix.ui.pages.BackupPage
 
 class MainActivity : ComponentActivity() {
     private var pendingDailyShortcut by mutableIntStateOf(0)
     private var pendingSharedSong by mutableStateOf<String?>(null)
+    private var pendingBackup by mutableStateOf<Uri?>(null)
     private var platformBeforeOobe: com.hypermusic.miuix.data.api.MusicPlatform? = null
 
     private fun handleDailyShortcut(intent: Intent?) {
@@ -200,27 +213,57 @@ class MainActivity : ComponentActivity() {
         intent?.removeExtra(Intent.EXTRA_TEXT)
     }
 
+    private fun handleBackupIntent(intent: Intent?): Boolean {
+        if (intent == null) return false
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                ?: intent.clipData?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.uri
+            else -> null
+        } ?: return false
+        if (uri.scheme !in setOf("content", "file")) return false
+        val extension = ".${HyperMusicBackup.EXTENSION}"
+        val displayName = if (intent.type == HyperMusicBackup.MIME_TYPE || uri.lastPathSegment.orEmpty().endsWith(extension, true)) null
+        else runCatching {
+            contentResolver.query(uri, arrayOf(android.provider.OpenableColumns.DISPLAY_NAME), null, null, null)
+                ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        }.getOrNull()
+        if (intent.type != HyperMusicBackup.MIME_TYPE && !uri.lastPathSegment.orEmpty().endsWith(extension, true) &&
+            !displayName.orEmpty().endsWith(extension, true)) return false
+        pendingBackup = uri
+        intent.action = null
+        return true
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleCredentialIntent(intent)
         handleDailyShortcut(intent)
-        handleSharedSongIntent(intent)
+        if (!handleBackupIntent(intent)) handleSharedSongIntent(intent)
     }
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         pendingSharedSong = savedInstanceState?.getString("pending_shared_song")
+        pendingBackup = savedInstanceState?.getParcelable("pending_backup", Uri::class.java)
         handleCredentialIntent(intent)
         handleDailyShortcut(intent)
-        handleSharedSongIntent(intent)
+        if (!handleBackupIntent(intent)) handleSharedSongIntent(intent)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         val warningPreferences = getSharedPreferences("development_version_warning", MODE_PRIVATE)
         val currentVersion = BuildConfig.VERSION_NAME
         setContent {
+            var showBackupBeforeOnboarding by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
+            val onboardingBackupPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+                if (uri != null) pendingBackup = uri
+            }
+            LaunchedEffect(pendingBackup) {
+                if (pendingBackup != null && !com.hypermusic.miuix.ui.theme.OnboardingSettings.completed) showBackupBeforeOnboarding = true
+            }
             var showDevelopmentWarning by remember {
                 mutableStateOf(shouldShowDevelopmentWarning(currentVersion, warningPreferences.getString("accepted_version", null)))
             }
@@ -234,13 +277,23 @@ class MainActivity : ComponentActivity() {
                     translationX = (if (com.hypermusic.miuix.ui.navigation.PredictiveBackVisual.edge == androidx.activity.BackEventCompat.EDGE_LEFT) 1 else -1) * size.width * 0.025f * progress
                 }) {
                 if (!com.hypermusic.miuix.ui.theme.OnboardingSettings.completed) {
-                    com.hypermusic.miuix.ui.pages.OnboardingPage()
+                    if (showBackupBeforeOnboarding) {
+                        BackupPage(
+                            incoming = if (showDevelopmentWarning) null else pendingBackup,
+                            onIncomingConsumed = { pendingBackup = null },
+                            onBack = { pendingBackup = null; showBackupBeforeOnboarding = false },
+                        )
+                    } else com.hypermusic.miuix.ui.pages.OnboardingPage(
+                        onImportBackup = { onboardingBackupPicker.launch(arrayOf("*/*")) },
+                    )
                 } else {
                     val windowSizeClass = calculateWindowSizeClass(this@MainActivity)
                     MainScreen(windowSizeClass, if (showDevelopmentWarning) 0 else pendingDailyShortcut,
                         onDailyShortcutConsumed = { pendingDailyShortcut = 0 },
                         sharedSong = if (showDevelopmentWarning) null else pendingSharedSong,
                         onSharedSongConsumed = { pendingSharedSong = null },
+                        incomingBackup = if (showDevelopmentWarning) null else pendingBackup,
+                        onBackupConsumed = { pendingBackup = null },
                         platformBeforeOobe = platformBeforeOobe,
                         onOobePlatformReconciled = { platformBeforeOobe = null },
                         onOpenOobe = {
@@ -265,6 +318,7 @@ class MainActivity : ComponentActivity() {
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
         outState.putString("pending_shared_song", pendingSharedSong)
+        outState.putParcelable("pending_backup", pendingBackup)
     }
 }
 
@@ -275,6 +329,8 @@ fun MainScreen(
     onDailyShortcutConsumed: () -> Unit = {},
     sharedSong: String? = null,
     onSharedSongConsumed: () -> Unit = {},
+    incomingBackup: Uri? = null,
+    onBackupConsumed: () -> Unit = {},
     platformBeforeOobe: com.hypermusic.miuix.data.api.MusicPlatform? = null,
     onOobePlatformReconciled: () -> Unit = {},
     onOpenOobe: () -> Unit = {},
@@ -330,13 +386,14 @@ fun MainScreen(
     var returnToPlayerFromVocalSeparation by remember { mutableStateOf(false) }
     var isNavigatingBack by remember { mutableStateOf(false) }
     val tabs = listOf("推荐", "收藏", "设置")
-    val icons = listOf(MiuixIcons.Home, MiuixIcons.ListView, MiuixIcons.Settings)
-    val railState = rememberNavigationRailState(initialValue = NavigationRailValue.Expanded)
+    val icons = listOf(ImageVector.vectorResource(R.drawable.ic_miuix_desktop), MiuixIcons.ListView, MiuixIcons.Settings)
     
     // 宽度阈值：>600dp 视为平板；500–600dp 为阔屏手机；<500dp 为普通手机
     val configuration = LocalConfiguration.current
     val isTabletWidth = configuration.screenWidthDp > 600
-    val useFloatingBar = ThemeSettings.useFloatingBar
+    val useFloatingBar = ThemeSettings.useSoftGlass
+    val useSoftGlassBottomBar = ThemeSettings.useSoftGlassBottomBar
+    val useLiquidBottomBar = useFloatingBar && !useSoftGlassBottomBar
     val floatingBarAlignment = ThemeSettings.floatingBarAlignmentIndex
     fun miniPlayerNext() {
         when {
@@ -359,9 +416,8 @@ fun MainScreen(
     )
     val autoCollapseFloatingPlayer = ThemeSettings.autoCollapseFloatingPlayer
     val systemNavBarPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
-    // 关闭悬浮底栏时，平板使用侧栏；打开悬浮底栏时全部使用悬浮样式
-    val useNavigationRail = !useFloatingBar && isTabletWidth
-
+    val floatingNavigationBottomMargin = if (systemNavBarPadding > 0.dp) systemNavBarPadding else 20.dp
+    val tabletPlayerBarWidth = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
     // 悬浮底栏上滑吸附状态（仅手机）
     var floatingBarAttached by remember { mutableStateOf(false) }
     val hasPlayingTrack = viewModel.playerState.currentTrack != null
@@ -408,19 +464,29 @@ fun MainScreen(
 
     // 底栏模糊 / 液态玻璃所需的背景层
     val enableBlur = LocalEnableBlur.current
-    val blurBackdrop = rememberBlurBackdrop(enableBlur)
-    val bottomBlurBackdrop = rememberContinuousBottomBackdrop(if (!useFloatingBar) blurBackdrop else null)
+    val blurBackdrop = rememberBlurBackdrop(enableBlur && !useFloatingBar)
+    val bottomBlurBackdrop = rememberContinuousBottomBackdrop(blurBackdrop)
     val surfaceColor = MiuixTheme.colorScheme.surface
+    val background = LocalScaffoldBackgroundLayer.current
     val liquidBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
+        drawScaffoldBackground(surfaceColor, background)
         drawContent()
     }
-    // 二级页面背景层（悬浮态用于液态玻璃，非悬浮态用于背景模糊）
+    val mainSoftGlassBackdrop = if (useSoftGlassBottomBar) rememberSoftGlassLayerBackdrop {
+        drawScaffoldBackground(surfaceColor, background)
+        drawContent()
+    } else null
+    val mainFloatingBackdropModifier = when {
+        mainSoftGlassBackdrop != null -> Modifier.softGlassLayerBackdrop(mainSoftGlassBackdrop)
+        useLiquidBottomBar && enableBlur -> Modifier.layerBackdrop(liquidBackdrop)
+        else -> Modifier
+    }
+    // 二级页面为底部播放条使用自己的背景采样。
     val secondaryBackdrop = rememberLayerBackdrop {
-        drawRect(surfaceColor)
+        drawScaffoldBackground(surfaceColor, background)
         drawContent()
     }
-    val secondaryFloatingLiquidBackdrop = if (useFloatingBar && enableBlur) {
+    val secondaryFloatingLiquidBackdrop = if (useLiquidBottomBar && enableBlur) {
         secondaryBackdrop
     } else {
         null
@@ -430,10 +496,14 @@ fun MainScreen(
     } else {
         null
     })
-    val secondaryLayerModifier = if (enableBlur) {
-        Modifier.continuousBackdropSource(secondaryBackdrop, secondaryBlurBackdrop)
-    } else {
-        Modifier
+    val secondarySoftGlassBackdrop = if (useSoftGlassBottomBar) rememberSoftGlassLayerBackdrop {
+        drawScaffoldBackground(surfaceColor, background)
+        drawContent()
+    } else null
+    val secondaryLayerModifier = when {
+        secondarySoftGlassBackdrop != null -> Modifier.softGlassLayerBackdrop(secondarySoftGlassBackdrop)
+        enableBlur -> Modifier.continuousBackdropSource(secondaryBackdrop, secondaryBlurBackdrop)
+        else -> Modifier
     }
 
     // 导航到新页面的函数
@@ -441,6 +511,14 @@ fun MainScreen(
         isNavigatingBack = false
         screenStack = screenStack + currentScreen
         currentScreen = screen
+    }
+
+    LaunchedEffect(incomingBackup) {
+        if (incomingBackup != null) {
+            showPlayerPage = false
+            showPlaylistSheet = false
+            if (currentScreen != Screen.Backup) navigateTo(Screen.Backup)
+        }
     }
 
     // 返回上一页的函数
@@ -488,6 +566,7 @@ fun MainScreen(
         }
     }
     val playerCoverDrag = remember { com.hypermusic.miuix.ui.components.PlayerCoverDragState() }
+    val miniPlayerQueue = remember(viewModel) { viewModel::adjacentTrack }
     Box(modifier = Modifier
         .fillMaxSize()
         .clickable(enabled = false) {} // 确保点击事件正确传递
@@ -512,46 +591,55 @@ fun MainScreen(
                 com.hypermusic.miuix.ui.components.LocalMiniPlayerCoverVisible provides
                     if (screen == currentScreen) !showPlayerPage else null,
                 com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
+                com.hypermusic.miuix.ui.components.LocalMiniPlayerAdjacentTrack provides miniPlayerQueue,
                 com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker provides openPlaylistPicker,
             ) {
             when (screen) {
                 is Screen.Main -> {
                     mainStateHolder.SaveableStateProvider("main") {
-                    if (useNavigationRail) {
-                        Row(modifier = Modifier.fillMaxSize()) {
-                            NavigationRail(
-                                state = railState
-                            ) {
-                                (tabs + "搜索").forEachIndexed { index, tab ->
-                                    NavigationRailItem(
-                                        selected = selectedTab == index,
-                                        onClick = { if (index == 3) openSearch() else selectedTab = index },
-                                        icon = if (index == 3) MiuixIcons.Basic.Search else icons[index],
-                                        label = tab
-                                    )
-                                }
-                            }
+                    if (isTabletWidth) {
+                        val wideFloatingBottomMargin = maxOf(
+                            floatingNavigationBottomMargin,
+                            WindowInsets.systemBars.union(WindowInsets.displayCutout)
+                                .asPaddingValues().calculateBottomPadding(),
+                        )
+                        MainWideNavigation(
+                            labels = tabs + "搜索",
+                            icons = icons + MiuixIcons.Basic.Search,
+                            selectedIndex = selectedTab,
+                            onSelect = { if (it == tabs.size) openSearch() else selectedTab = it },
+                            dividerBeforeIndex = tabs.size,
+                            expandedOnlyItemStart = tabs.size,
+                            floatingBottomMargin = wideFloatingBottomMargin,
+                        ) {
                             Scaffold(
                                 bottomBar = {
-                                    PlayerBar(
-                                        playerState = viewModel.playerState,
-                                        onTogglePlayPause = { viewModel.togglePlayPause() },
-                                        onPlayerBarClick = { showPlayerPage = true },
-                                        onSwipeUp = { showPlayerPage = true },
-                            onSwipeLeft = { miniPlayerNext() },
-                            onSwipeRight = { miniPlayerPrevious() },
-                                        onPlaylistClick = { showPlaylistSheet = true },
-                                        sharedTransitionScope = this@SharedTransitionLayout,
-                                        animatedVisibilityScope = this@AnimatedContent,
-                                        hasBottomBar = false,
-                                        hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
-                            isFloatingStyle = useFloatingBar,
-                            liquidBackdrop = secondaryFloatingLiquidBackdrop,
-                            liquidAlpha = ThemeSettings.liquidGlassAlpha,
-                            blurBackdrop = bottomBlurBackdrop,
-                            floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding
-                                    )
+                                    Box(
+                                        modifier = Modifier.fillMaxWidth().padding(start = LocalWideNavigationStartInset.current),
+                                        contentAlignment = androidx.compose.ui.BiasAlignment(floatingBarBias, 0f),
+                                    ) {
+                                        PlayerBar(
+                                            playerState = viewModel.playerState,
+                                            onTogglePlayPause = { viewModel.togglePlayPause() },
+                                            onPlayerBarClick = { showPlayerPage = true },
+                                            onSwipeUp = { showPlayerPage = true },
+                                            onSwipeLeft = { miniPlayerNext() },
+                                            onSwipeRight = { miniPlayerPrevious() },
+                                            onPlaylistClick = { showPlaylistSheet = true },
+                                            sharedTransitionScope = this@SharedTransitionLayout,
+                                            animatedVisibilityScope = this@AnimatedContent,
+                                            hasBottomBar = false,
+                                            hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
+                                            isFloatingStyle = useFloatingBar,
+                                            liquidBackdrop = liquidBackdrop.takeIf { useLiquidBottomBar && enableBlur },
+                                            softGlassBackdrop = mainSoftGlassBackdrop,
+                                            liquidAlpha = ThemeSettings.liquidGlassAlpha,
+                                            blurBackdrop = bottomBlurBackdrop,
+                                            floatingProgress = playerBarFloatingProgress,
+                                            floatingBottomMargin = wideFloatingBottomMargin,
+                                            modifier = tabletPlayerBarWidth,
+                                        )
+                                    }
                                 }
                             ) { padding ->
                                 // 播放列表抽屉
@@ -663,7 +751,8 @@ fun MainScreen(
                                             if (blurBackdrop != null) {
                                                 Modifier.continuousBackdropSource(blurBackdrop, bottomBlurBackdrop)
                                             } else Modifier
-                                        ),
+                                        )
+                                        .then(mainFloatingBackdropModifier),
                                 ) { tab ->
                                     if (com.hypermusic.miuix.data.api.PlatformManager.current in setOf(com.hypermusic.miuix.data.api.MusicPlatform.BODIAN, com.hypermusic.miuix.data.api.MusicPlatform.KUGOU, com.hypermusic.miuix.data.api.MusicPlatform.QISHUI) && tab in 0..1) {
                                         com.hypermusic.miuix.ui.pages.AdditionalPlatformPage(com.hypermusic.miuix.data.api.PlatformManager.current, tab,
@@ -750,11 +839,9 @@ fun MainScreen(
                                     onCacheSettingsClick = { navigateTo(Screen.CacheSettings) },
                                     onListeningHistoryClick = { navigateTo(Screen.ListeningHistory) },
                                     onDownloadSettingsClick = { navigateTo(Screen.DownloadSettings) },
+                                    onBackupClick = { navigateTo(Screen.Backup) },
                                     onAboutClick = {
                                         navigateTo(Screen.About)
-                                    },
-                                    onLyriconAdapterClick = {
-                                        navigateTo(Screen.LyriconAdapter)
                                     },
                                     onLyricSettingsClick = {
                                         navigateTo(Screen.LyricSettings)
@@ -773,17 +860,6 @@ fun MainScreen(
                             bottomBar = {
                                 val playerBar: @Composable (Modifier, Boolean, Dp, Boolean, Boolean, Boolean) -> Unit =
                                     { barModifier, floating, bottomMargin, compact, swipeEnabled, layoutSwipe ->
-                                        val swipeUpAction: () -> Unit = if (layoutSwipe) {
-                                            {
-                                                if (floatingBarAttached) {
-                                                    floatingBarAttached = false
-                                                } else {
-                                                    showPlayerPage = true
-                                                }
-                                            }
-                                        } else {
-                                            { showPlayerPage = true }
-                                        }
                                         val swipeDownAction: () -> Unit = if (layoutSwipe) {
                                             { floatingBarAttached = true }
                                         } else {
@@ -799,7 +875,7 @@ fun MainScreen(
                                             playerState = viewModel.playerState,
                                             onTogglePlayPause = { viewModel.togglePlayPause() },
                                             onPlayerBarClick = { showPlayerPage = true },
-                                            onSwipeUp = swipeUpAction,
+                                            onSwipeUp = { showPlayerPage = true },
                                             onSwipeDown = swipeDownAction,
                                             onSwipeLeft = swipeLeftAction,
                                             onSwipeRight = swipeRightAction,
@@ -810,186 +886,123 @@ fun MainScreen(
                                             isFloatingStyle = floating,
                                             hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                                             blurBackdrop = if (!floating) bottomBlurBackdrop else null,
-                                            liquidBackdrop = if (floating && enableBlur) liquidBackdrop else null,
+                                            liquidBackdrop = liquidBackdrop.takeIf { floating && useLiquidBottomBar && enableBlur },
+                                            softGlassBackdrop = mainSoftGlassBackdrop.takeIf { floating },
                                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                                             floatingProgress = playerBarFloatingProgress,
                                             floatingBottomMargin = bottomMargin,
                                             compact = compact,
                                             enableSwipeUp = swipeEnabled,
-                                            allowInteractiveSwipeUp = !layoutSwipe || !floatingBarAttached,
+                                            onExpandCollapsedBar = if (layoutSwipe && floatingBarAttached) {
+                                                { floatingBarAttached = false }
+                                            } else null,
                                             modifier = barModifier
                                         )
                                     }
                                 if (useFloatingBar) {
-                                    // 液态玻璃悬浮底栏
-                                    val navBarBottomPadding = WindowInsets.navigationBars
-                                        .asPaddingValues()
-                                        .calculateBottomPadding()
-                                    val defaultBottomPadding = if (navBarBottomPadding != 0.dp) {
-                                        8.dp + navBarBottomPadding
-                                    } else {
-                                        28.dp
-                                    }
-                                    // 整体再向下移动 8dp，同时不低于系统导航栏
-                                    val bottomPadding = (defaultBottomPadding - 8.dp)
-                                        .coerceAtLeast(navBarBottomPadding)
-                                    if (isTabletWidth) {
-                                        // 平板：播放条横向手势改变对齐方向，导航底栏保留页面切换手势。
-                                        BoxWithConstraints(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(
-                                                    start = 16.dp,
-                                                    end = 16.dp,
-                                                    bottom = bottomPadding
-                                                )
-                                        ) {
-                                            val density = LocalDensity.current
-                                            var navWidthPx by remember { mutableIntStateOf(0) }
-                                            val navWidth = if (navWidthPx > 0) {
-                                                with(density) { navWidthPx.toDp() }
-                                            } else {
-                                                320.dp
-                                            }
-                                            val expandedPlayerWidth = (maxWidth - navWidth)
-                                                .coerceAtMost(600.dp)
-                                                .coerceAtLeast(88.dp)
-                                            val playerWidth by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) 88.dp else expandedPlayerWidth,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "tabletPlayerWidth"
-                                            )
-                                            val compactContent = floatingBarAttached ||
-                                                playerWidth < expandedPlayerWidth * 0.72f
-                                            Row(
-                                                modifier = Modifier.fillMaxWidth(),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(
-                                                    0.dp, androidx.compose.ui.BiasAlignment.Horizontal(floatingBarBias)
-                                                )
-                                            ) {
-                                                FloatingTabsBar(
-                                                    selectedIndex = selectedTab,
-                                                    onSelected = { selectedTab = it },
-                                                    backdrop = liquidBackdrop,
-                                                    isBlurEnabled = enableBlur,
-                                                    tabs = tabs,
-                                                    icons = icons,
-                                                    modifier = Modifier
-                                                        .onSizeChanged { navWidthPx = it.width }
-                                                        .pointerInput(Unit) {
-                                                            detectTapGestures { }
-                                                        }
-                                                )
-                                                playerBar(
-                                                    Modifier.width(playerWidth),
-                                                    true,
-                                                    0.dp,
-                                                    compactContent,
-                                                    true,
-                                                    false
-                                                )
-                                            }
+                                    // 悬浮底栏
+                                    // 手机：默认两行，滚动/下滑后折叠为一行并只保留封面
+                                    BoxWithConstraints(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = floatingNavigationBottomMargin)
+                                    ) {
+                                        val density = LocalDensity.current
+                                        var navWidthPx by remember { mutableIntStateOf(0) }
+                                        var navHeightPx by remember { mutableIntStateOf(0) }
+                                        var playerHeightPx by remember { mutableIntStateOf(0) }
+                                        val navWidth = if (navWidthPx > 0) with(density) { navWidthPx.toDp() } else 220.dp
+                                        val softGlassHeight = GlassNavigationBarDefaults.Height.takeIf { useSoftGlassBottomBar }
+                                        val navHeight = softGlassHeight
+                                            ?: if (navHeightPx > 0) with(density) { navHeightPx.toDp() } else 64.dp
+                                        val playerHeight = softGlassHeight
+                                            ?: if (playerHeightPx > 0) with(density) { playerHeightPx.toDp() } else 66.dp
+                                        val compactPlayerWidth = softGlassHeight?.plus(FloatingPlayerHorizontalInset * 2) ?: 88.dp
+                                        val expandedHeight = playerHeight + 12.dp + navHeight
+                                        val collapsedHeight = maxOf(playerHeight, navHeight)
+                                        val collapsedGroupWidth = navWidth + compactPlayerWidth
+                                        val alignedNavX = when (floatingBarAlignment) {
+                                            0 -> 16.dp
+                                            2 -> maxOf(16.dp, maxWidth - navWidth - 16.dp)
+                                            else -> maxOf(16.dp, (maxWidth - navWidth) / 2f)
                                         }
-                                    } else {
-                                        // 手机：默认两行，滚动/下滑后折叠为一行并只保留封面
-                                        BoxWithConstraints(
+                                        val collapsedGroupX = when (floatingBarAlignment) {
+                                            0 -> 16.dp
+                                            2 -> maxOf(16.dp, maxWidth - collapsedGroupWidth - 16.dp)
+                                            else -> maxOf(16.dp, (maxWidth - collapsedGroupWidth) / 2f)
+                                        }
+                                        val collapsedPlayerX = collapsedGroupX + navWidth
+                                        val containerHeight by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) collapsedHeight else expandedHeight,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "bottomBarHeight"
+                                        )
+                                        val playerWidth by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) compactPlayerWidth else maxWidth,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "playerWidth"
+                                        )
+                                        val playerX by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) collapsedPlayerX else 0.dp,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "playerX"
+                                        )
+                                        val playerY by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) {
+                                                maxOf(0.dp, (collapsedHeight - playerHeight) / 2f)
+                                            } else 0.dp,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "playerY"
+                                        )
+                                        val navX by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) collapsedGroupX else alignedNavX,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "navX"
+                                        )
+                                        val navY by animateDpAsState(
+                                            targetValue = if (floatingBarAttached) {
+                                                maxOf(0.dp, (collapsedHeight - navHeight) / 2f)
+                                            } else playerHeight + 12.dp,
+                                            animationSpec = tween(durationMillis = 280),
+                                            label = "navY"
+                                        )
+                                        val compactContent = playerWidth < maxWidth * 0.72f
+
+                                        Box(
                                             modifier = Modifier
                                                 .fillMaxWidth()
-                                                .padding(bottom = bottomPadding)
+                                                .height(containerHeight)
                                         ) {
-                                            val density = LocalDensity.current
-                                            var navWidthPx by remember { mutableIntStateOf(0) }
-                                            var navHeightPx by remember { mutableIntStateOf(0) }
-                                            var playerHeightPx by remember { mutableIntStateOf(0) }
-                                            val navWidth = if (navWidthPx > 0) with(density) { navWidthPx.toDp() } else 220.dp
-                                            val navHeight = if (navHeightPx > 0) with(density) { navHeightPx.toDp() } else 64.dp
-                                            val playerHeight = if (playerHeightPx > 0) with(density) { playerHeightPx.toDp() } else 66.dp
-                                            val expandedHeight = playerHeight + 12.dp + navHeight
-                                            val collapsedHeight = maxOf(playerHeight, navHeight)
-                                            val collapsedGroupWidth = navWidth + 88.dp
-                                            val alignedNavX = when (floatingBarAlignment) {
-                                                0 -> 16.dp
-                                                2 -> maxOf(16.dp, maxWidth - navWidth - 16.dp)
-                                                else -> maxOf(16.dp, (maxWidth - navWidth) / 2f)
-                                            }
-                                            val collapsedGroupX = when (floatingBarAlignment) {
-                                                0 -> 16.dp
-                                                2 -> maxOf(16.dp, maxWidth - collapsedGroupWidth - 16.dp)
-                                                else -> maxOf(16.dp, (maxWidth - collapsedGroupWidth) / 2f)
-                                            }
-                                            val collapsedPlayerX = collapsedGroupX + navWidth
-                                            val containerHeight by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) collapsedHeight else expandedHeight,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "bottomBarHeight"
+                                            playerBar(
+                                                Modifier
+                                                    .offset(x = playerX, y = playerY)
+                                                    .width(playerWidth)
+                                                    .onSizeChanged { playerHeightPx = it.height }
+                                                    .zIndex(1f),
+                                                true,
+                                                0.dp,
+                                                compactContent,
+                                                true,
+                                                true
                                             )
-                                            val playerWidth by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) 88.dp else maxWidth,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "playerWidth"
-                                            )
-                                            val playerX by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) collapsedPlayerX else 0.dp,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "playerX"
-                                            )
-                                            val playerY by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) {
-                                                    maxOf(0.dp, (collapsedHeight - playerHeight) / 2f)
-                                                } else 0.dp,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "playerY"
-                                            )
-                                            val navX by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) collapsedGroupX else alignedNavX,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "navX"
-                                            )
-                                            val navY by animateDpAsState(
-                                                targetValue = if (floatingBarAttached) {
-                                                    maxOf(0.dp, (collapsedHeight - navHeight) / 2f)
-                                                } else playerHeight + 12.dp,
-                                                animationSpec = tween(durationMillis = 280),
-                                                label = "navY"
-                                            )
-                                            val compactContent = playerWidth < maxWidth * 0.72f
-
-                                            Box(
+                                            FloatingTabsBar(
+                                                selectedIndex = selectedTab,
+                                                onSelected = { selectedTab = it },
+                                                backdrop = liquidBackdrop,
+                                                softGlassBackdrop = mainSoftGlassBackdrop,
+                                                isBlurEnabled = enableBlur,
+                                                tabs = tabs,
+                                                icons = icons,
                                                 modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .height(containerHeight)
-                                            ) {
-                                                playerBar(
-                                                    Modifier
-                                                        .offset(x = playerX, y = playerY)
-                                                        .width(playerWidth)
-                                                        .onSizeChanged { playerHeightPx = it.height }
-                                                        .zIndex(1f),
-                                                    true,
-                                                    0.dp,
-                                                    compactContent,
-                                                    true,
-                                                    true
-                                                )
-                                                FloatingTabsBar(
-                                                    selectedIndex = selectedTab,
-                                                    onSelected = { selectedTab = it },
-                                                    backdrop = liquidBackdrop,
-                                                    isBlurEnabled = enableBlur,
-                                                    tabs = tabs,
-                                                    icons = icons,
-                                                    modifier = Modifier
-                                                        .offset(x = navX, y = navY)
-                                                        .onSizeChanged {
-                                                            navWidthPx = it.width
-                                                            navHeightPx = it.height
-                                                        }
-                                                        .pointerInput(Unit) {
-                                                            detectTapGestures { }
-                                                        }
-                                                )
-                                            }
+                                                    .offset(x = navX, y = navY)
+                                                    .onSizeChanged {
+                                                        navWidthPx = it.width
+                                                        navHeightPx = it.height
+                                                    }
+                                                    .pointerInput(Unit) {
+                                                        detectTapGestures { }
+                                                    }
+                                            )
                                         }
                                     }
                                 } else {
@@ -1130,11 +1143,7 @@ fun MainScreen(
                                             Modifier.continuousBackdropSource(blurBackdrop, bottomBlurBackdrop)
                                         } else Modifier
                                     )
-                                    .then(
-                                        if (ThemeSettings.useFloatingBar && enableBlur) {
-                                            Modifier.layerBackdrop(liquidBackdrop)
-                                        } else Modifier
-                                    )
+                                    .then(mainFloatingBackdropModifier)
                                     .nestedScroll(pageScrollConnection),
                             ) { tab ->
                                 if (com.hypermusic.miuix.data.api.PlatformManager.current in setOf(com.hypermusic.miuix.data.api.MusicPlatform.BODIAN, com.hypermusic.miuix.data.api.MusicPlatform.KUGOU, com.hypermusic.miuix.data.api.MusicPlatform.QISHUI) && tab in 0..1) {
@@ -1217,11 +1226,9 @@ fun MainScreen(
                                     onCacheSettingsClick = { navigateTo(Screen.CacheSettings) },
                                     onListeningHistoryClick = { navigateTo(Screen.ListeningHistory) },
                                     onDownloadSettingsClick = { navigateTo(Screen.DownloadSettings) },
+                                    onBackupClick = { navigateTo(Screen.Backup) },
                                     onAboutClick = {
                                         navigateTo(Screen.About)
-                                    },
-                                    onLyriconAdapterClick = {
-                                        navigateTo(Screen.LyriconAdapter)
                                     },
                                     onLyricSettingsClick = {
                                         navigateTo(Screen.LyricSettings)
@@ -1258,11 +1265,12 @@ fun MainScreen(
                                 hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                             isFloatingStyle = useFloatingBar,
                             liquidBackdrop = secondaryFloatingLiquidBackdrop,
+                            softGlassBackdrop = secondarySoftGlassBackdrop,
                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                             blurBackdrop = secondaryBlurBackdrop,
                             floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding,
-                            modifier = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
+                            floatingBottomMargin = floatingNavigationBottomMargin,
+                            modifier = tabletPlayerBarWidth
                             )
                             }
                         }
@@ -1370,6 +1378,7 @@ fun MainScreen(
                         }
                         if (screen is Screen.ListeningHistory) com.hypermusic.miuix.ui.pages.ListeningHistoryPage(viewModel,
                             onBack = { if (!navigateBack()) currentScreen = Screen.Main },
+                            onSettings = { navigateTo(Screen.ListeningHistorySettings) },
                             onComment = { track -> navigateTo(Screen.Comment(track.id, track.title)) },
                             onArtist = { navigateTo(Screen.Artist(it)) },
                             onAlbum = { navigateTo(Screen.Album(it, false)) },
@@ -1414,11 +1423,12 @@ fun MainScreen(
                                 hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                             isFloatingStyle = useFloatingBar,
                             liquidBackdrop = secondaryFloatingLiquidBackdrop,
+                            softGlassBackdrop = secondarySoftGlassBackdrop,
                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                             blurBackdrop = secondaryBlurBackdrop,
                             floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding,
-                            modifier = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
+                            floatingBottomMargin = floatingNavigationBottomMargin,
+                            modifier = tabletPlayerBarWidth
                             )
                             }
                         }
@@ -1686,6 +1696,9 @@ fun MainScreen(
             is Screen.CacheSettings -> {
                 com.hypermusic.miuix.ui.pages.CacheSettingsPage(onBack = { if (!navigateBack()) currentScreen = Screen.Main })
             }
+            is Screen.ListeningHistorySettings -> {
+                com.hypermusic.miuix.ui.pages.ListeningHistorySettingsPage(onBack = { if (!navigateBack()) currentScreen = Screen.Main })
+            }
             is Screen.SongSettings -> {
                 SongSettingsPage(
                     viewModel = viewModel,
@@ -1711,6 +1724,11 @@ fun MainScreen(
                         returnToPlayerFromVocalSeparation = false
                         showPlayerPage = true
                     }
+                })
+            }
+            is Screen.Backup -> {
+                BackupPage(incomingBackup, onBackupConsumed, onBack = {
+                    if (!navigateBack()) currentScreen = Screen.Main
                 })
             }
             is Screen.About -> {
@@ -1776,7 +1794,8 @@ fun MainScreen(
                     },
                     onExclusionRulesClick = {
                         navigateTo(Screen.LyricRules)
-                    }
+                    },
+                    onLyriconAdapterClick = { navigateTo(Screen.LyriconAdapter) },
                 )
             }
             is Screen.LyricUpgradeManage -> {
@@ -1939,11 +1958,12 @@ fun MainScreen(
                             hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                             isFloatingStyle = useFloatingBar,
                             liquidBackdrop = secondaryFloatingLiquidBackdrop,
+                            softGlassBackdrop = secondarySoftGlassBackdrop,
                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                             blurBackdrop = secondaryBlurBackdrop,
                             floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding,
-                            modifier = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
+                            floatingBottomMargin = floatingNavigationBottomMargin,
+                            modifier = tabletPlayerBarWidth
                         )
                         }
                     }
@@ -2123,11 +2143,12 @@ fun MainScreen(
                             hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                             isFloatingStyle = useFloatingBar,
                             liquidBackdrop = secondaryFloatingLiquidBackdrop,
+                            softGlassBackdrop = secondarySoftGlassBackdrop,
                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                             blurBackdrop = secondaryBlurBackdrop,
                             floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding,
-                            modifier = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
+                            floatingBottomMargin = floatingNavigationBottomMargin,
+                            modifier = tabletPlayerBarWidth
                         )
                         }
                     }
@@ -2315,11 +2336,12 @@ fun MainScreen(
                             hidePlaylistButton = viewModel.isFMMode || viewModel.isIntelligenceMode,
                             isFloatingStyle = useFloatingBar,
                             liquidBackdrop = secondaryFloatingLiquidBackdrop,
+                            softGlassBackdrop = secondarySoftGlassBackdrop,
                             liquidAlpha = ThemeSettings.liquidGlassAlpha,
                             blurBackdrop = secondaryBlurBackdrop,
                             floatingProgress = playerBarFloatingProgress,
-                            floatingBottomMargin = 12.dp + systemNavBarPadding,
-                            modifier = if (useFloatingBar && isTabletWidth) Modifier.widthIn(max = 600.dp) else Modifier
+                            floatingBottomMargin = floatingNavigationBottomMargin,
+                            modifier = tabletPlayerBarWidth
                         )
                         }
                     }
@@ -2364,6 +2386,7 @@ fun MainScreen(
                 com.hypermusic.miuix.ui.components.LocalCoverCorners provides coverCorners,
                 com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag provides playerCoverDrag,
                 com.hypermusic.miuix.ui.components.LocalOpenTrackPlaylistPicker provides openPlaylistPicker,
+                LocalScaffoldBackgroundLayer provides null,
             ) {
                 val context = LocalContext.current
                 PlayerPage(
@@ -2480,10 +2503,23 @@ private fun FloatingTabsBar(
     selectedIndex: Int,
     onSelected: (Int) -> Unit,
     backdrop: Backdrop,
+    softGlassBackdrop: SoftGlassBackdrop?,
     isBlurEnabled: Boolean,
     tabs: List<String>,
     icons: List<ImageVector>
 ) {
+    if (softGlassBackdrop != null) {
+        val items = remember(tabs, icons) { tabs.zip(icons) { label, icon -> GlassNavigationItem(icon, label) } }
+        GlassNavigationBar(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelect = onSelected,
+            backdrop = softGlassBackdrop,
+            modifier = modifier.width((76 * items.size + 8).dp),
+            defaultWindowInsetsPadding = false,
+        )
+        return
+    }
     FloatingBottomBar(
         modifier = modifier,
         selectedIndex = selectedIndex,

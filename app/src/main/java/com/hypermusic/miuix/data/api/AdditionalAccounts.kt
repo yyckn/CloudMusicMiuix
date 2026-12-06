@@ -45,6 +45,44 @@ internal class AdditionalAccounts(private val context: Context, val platform: Mu
         listOf(current)
     }
 
+    @androidx.annotation.Keep
+    internal data class PortableAccounts(val accounts: List<Account>, val dataId: String?, val playbackId: String?, val enabled: Boolean)
+
+    internal fun exportBackup(): PortableAccounts = synchronized(lock) {
+        val store = QishuiSessionStore(context)
+        val list = accounts().map { account ->
+            if (platform != MusicPlatform.QISHUI) account else account.copy(values = mapOf(
+                "session" to Gson().toJson(store.decode(requireNotNull(account.values["session"])))
+            ))
+        }
+        PortableAccounts(list, dataId, playbackId, enabled)
+    }
+
+    internal fun restoreBackup(backup: PortableAccounts) = synchronized(lock) {
+        val store = QishuiSessionStore(context)
+        val incoming = backup.accounts.map { account ->
+            require(account.id.isNotBlank()) { "备份中有无效的账号" }
+            when (platform) {
+                MusicPlatform.BODIAN -> require(account.values["uid"] == account.id && !account.values["token"].isNullOrBlank())
+                MusicPlatform.KUGOU -> require(account.values["userid"] == account.id && !account.values["token"].isNullOrBlank())
+                else -> Unit
+            }
+            if (platform != MusicPlatform.QISHUI) account else {
+                val session = Gson().fromJson(account.values["session"], QishuiSessionStore.Session::class.java)
+                require(session != null && session.userId == account.id) { "汽水音乐账号数据无效" }
+                account.copy(values = mapOf("session" to store.encode(session)))
+            }
+        }
+        if (incoming.isEmpty()) return@synchronized
+        val merged = (incoming + accounts()).distinctBy { it.id }
+        val selected = merged.firstOrNull { it.id == backup.dataId } ?: incoming.first()
+        val playback = backup.playbackId?.takeIf { id -> merged.any { it.id == id } } ?: selected.id
+        restore(selected)
+        check(prefs.edit().putString("accounts", encrypt(Gson().toJson(merged))).putString("data_id", selected.id)
+            .putString("playback_id", playback).putBoolean("enabled", backup.enabled || merged.size > 1).commit()) { "保存账号失败" }
+        invalidate()
+    }
+
     val dataId: String? get() = prefs.getString("data_id", null) ?: accounts().firstOrNull()?.id
     val playbackId: String? get() = prefs.getString("playback_id", null) ?: dataId
     fun playbackAccount(): Account? = accounts().firstOrNull { it.id == playbackId }

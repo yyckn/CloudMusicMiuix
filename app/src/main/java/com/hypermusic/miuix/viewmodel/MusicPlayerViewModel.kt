@@ -47,6 +47,8 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 class MusicPlayerViewModel(application: Application) : AndroidViewModel(application) {
     val listeningHistorySession = com.hypermusic.miuix.ui.pages.ListeningHistorySession()
@@ -269,7 +271,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     // 随身听FM模式
     var isFMMode by mutableStateOf(false)
         private set
-    private var fmPlaylist: List<Track> = emptyList()
+    private var fmPlaylist by mutableStateOf<List<Track>>(emptyList())
     internal val additionalRecommendations = com.hypermusic.miuix.data.api.AdditionalRecommendations(application)
     private var additionalRadioId: String? = null
     var fmModeLabel by mutableStateOf("私人FM")
@@ -280,7 +282,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     // 心动模式
     var isIntelligenceMode by mutableStateOf(false)
         private set
-    private var intelligencePlaylist: List<Track> = emptyList()
+    private var intelligencePlaylist by mutableStateOf<List<Track>>(emptyList())
     private var intelligenceIndex by mutableIntStateOf(0)
     private var intelligencePlaylistId: String = ""
     private var intelligenceSeedSongId: String = ""
@@ -716,6 +718,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
 
     private fun startProgressUpdate() {
         viewModelScope.launch {
+            var ticks = 0
             while (true) {
                 delay(100)
                 if (playerState.isPlaying) {
@@ -730,8 +733,179 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                         service.lyriconManager?.setPosition(position + playerState.lyricOffsetMs)
                     }
                 }
+                if (++ticks == 10) {
+                    ticks = 0
+                    updateNextTrackPreload()
+                }
             }
         }
+    }
+
+    private data class PreloadTarget(val request: Int, val track: Track, val quality: Int, val lyricSettings: List<Any?>)
+    private data class PreloadedInfo(val target: PreloadTarget, val track: Track, val lyrics: LyricsRepository.LyricsLoadResult?)
+    private var preloadTarget: PreloadTarget? = null
+    private var preloadedInfo: PreloadedInfo? = null
+    private var metadataPreload: Job? = null
+    private var mediaPreload: Job? = null
+    private var recommendationPreload: Job? = null
+    private var recommendationPreloadRequest = -1
+    private var mediaAttempts = 0
+    private var lastMediaAttempt = 0L
+    private val recommendationRefill = Mutex()
+
+    private fun preloadLyricSettings(track: Track): List<Any?> = listOf(
+        NeteaseApi.getAccounts().getOrNull(dataAccountIndex)?.userId, QqMusicApi.dataAccountId,
+        ThemeSettings.lyricSourcePreferenceIndex, ThemeSettings.wordByWordLyrics,
+        ThemeSettings.autoUpgradeLyrics, ThemeSettings.showJapaneseRomaji,
+        com.hypermusic.miuix.data.lyrics.LyricMatches.find(track),
+        com.hypermusic.miuix.data.lyrics.LyricExclusionRules.enabled,
+        com.hypermusic.miuix.data.lyrics.LyricExclusionRules.disabledDefaultRuleIds,
+        com.hypermusic.miuix.data.lyrics.LyricExclusionRules.userRules,
+    )
+
+    private fun updateNextTrackPreload() {
+        val current = playerState.currentTrack
+        val next = if (isFMMode || isIntelligenceMode || playMode != 2) adjacentTrack(1) else null
+        val target = next?.takeUnless { current == null || it.hasSameQueueIdentity(current) }?.let {
+            PreloadTarget(playTrackRequestId, it, requestedQualityFor(it), preloadLyricSettings(it))
+        }
+        if (target != preloadTarget) {
+            metadataPreload?.cancel(); metadataPreload = null
+            mediaPreload?.cancel()
+            preloadTarget = target
+            mediaAttempts = 0
+            lastMediaAttempt = 0L
+        }
+        val service = mediaPlaybackService ?: return
+        if (current == null || playerState.isLoading || !service.isReadyForPreload(current)) {
+            mediaPreload?.cancel()
+            return
+        }
+        if (lyricsLoadJob?.isActive == true) {
+            mediaPreload?.cancel()
+            return
+        }
+        val context = getApplication<Application>()
+        val network = PreloadNetwork.current(context) ?: run { mediaPreload?.cancel(); return }
+        if (target == null) {
+            if ((isFMMode || isIntelligenceMode) && recommendationPreloadRequest != playTrackRequestId) {
+                recommendationPreloadRequest = playTrackRequestId
+                recommendationPreload?.cancel()
+                recommendationPreload = viewModelScope.launch {
+                    withTimeoutOrNull(12_000L) { refillRecommendations() }
+                }
+            }
+            return
+        }
+        if (metadataPreload == null) {
+            metadataPreload = viewModelScope.launch {
+                val enriched = withTimeoutOrNull(6_000L) { completePreloadMetadata(target.track) } ?: target.track
+                val lyrics = withTimeoutOrNull(12_000L) { LyricsRepository.load(enriched).getOrNull() }
+                if (preloadTarget == target && playTrackRequestId == target.request) {
+                    preloadedInfo = PreloadedInfo(target, enriched, lyrics)
+                }
+            }
+        }
+        val allowed = !PlayerArtwork.isLoading(current) && network.readyForMedia(
+            playerState.currentPosition, playerState.duration, service.bufferedPositionForPreload(), playbackSpeed,
+        )
+        if (!allowed || metadataPreload?.isActive == true) {
+            mediaPreload?.cancel()
+            return
+        }
+        val now = android.os.SystemClock.elapsedRealtime()
+        if (mediaPreload?.isCompleted == false || mediaAttempts >= 2 || now - lastMediaAttempt < 6_000L && lastMediaAttempt != 0L) return
+        mediaAttempts++
+        lastMediaAttempt = now
+        mediaPreload = viewModelScope.launch {
+            val track = preloadedInfo?.takeIf { it.target == target }?.track ?: target.track
+            val completed = withTimeoutOrNull(if (network.constrained) 15_000L else 30_000L) {
+                // Fetch the small artwork first and then give the audio cache the remaining time.
+                try {
+                    if (com.hypermusic.miuix.data.download.OfflineLibrary.cover(track, thumbnail = true) == null && track.imgUrl.isNotBlank()) {
+                        val request = coil.request.ImageRequest.Builder(context).data(track.imgUrl).size(128).build()
+                        withTimeoutOrNull(4_000L) { ImageCaches.get(context, ImageCaches.Kind.THUMBNAIL).execute(request) }
+                    }
+                } catch (error: CancellationException) { throw error }
+                catch (error: Exception) { Log.d("MusicPlayerViewModel", "Next cover preload failed", error) }
+                val audioReady = preloadNextAudio(track, target.quality, network.maxAudioBytes, service)
+                if (!network.constrained && com.hypermusic.miuix.data.download.OfflineLibrary.cover(track) == null) {
+                    try { withTimeoutOrNull(5_000L) { PlayerArtwork.load(context, track) } }
+                    catch (error: CancellationException) { throw error }
+                    catch (error: Exception) { Log.d("MusicPlayerViewModel", "Next player artwork preload failed", error) }
+                }
+                audioReady
+            }
+            if (completed == true) mediaAttempts = 2
+        }
+    }
+
+    private suspend fun completePreloadMetadata(track: Track): Track {
+        if (!track.localDownloadId.isNullOrBlank() || track.platform.isCloudDisk ||
+            track.title.isNotBlank() && track.artist.isNotBlank() && track.imgUrl.isNotBlank() && track.duration > 0) return track
+        val context = getApplication<Application>()
+        val detail = try {
+            when (track.source) {
+                "netease" -> track.id.removePrefix("netrack_").toLongOrNull()?.let { id ->
+                    NeteaseApi.getTracksByIds(listOf(id)).getOrNull()?.firstOrNull()
+                }
+                "qqmusic" -> QqMusicApi.getSharedSong(track.id)
+                "bodian" -> with(com.hypermusic.miuix.data.api.BodianCatalog(com.hypermusic.miuix.data.api.BodianClient(context))) {
+                    com.hypermusic.miuix.data.api.BodianCatalog.parseSong(songDetail(track.id))
+                }
+                "qishui" -> with(com.hypermusic.miuix.data.api.QishuiCatalog(com.hypermusic.miuix.data.api.QishuiClient(context))) {
+                    com.hypermusic.miuix.data.api.QishuiCatalog.parseTrack(songDetail(track.id.removePrefix("qishui_")))
+                }
+                else -> null
+            }
+        } catch (error: CancellationException) { throw error }
+        catch (error: Exception) {
+            Log.d("MusicPlayerViewModel", "Next track metadata preload failed", error)
+            null
+        }
+        if (detail == null || !detail.hasSameQueueIdentity(track)) return track
+        return track.copy(title = track.title.ifBlank { detail.title }, artist = track.artist.ifBlank { detail.artist },
+            artistId = track.artistId.ifBlank { detail.artistId }, album = track.album.ifBlank { detail.album },
+            albumId = track.albumId.ifBlank { detail.albumId }, imgUrl = track.imgUrl.ifBlank { detail.imgUrl },
+            duration = track.duration.takeIf { it > 0 } ?: detail.duration)
+    }
+
+    private data class PreloadAudio(val url: String, val format: String, val bitrate: Int, val quality: String, val preview: Boolean = false)
+
+    private suspend fun preloadNextAudio(track: Track, requested: Int, limit: Long, service: MediaPlaybackService): Boolean {
+        val context = getApplication<Application>()
+        try {
+            val route = if (SharedPlaybackAccounts.isCrossPlatform(context, track)) SharedPlaybackAccounts.route(context, track, requested)
+                ?: return false else null
+            val audioTrack = route?.track ?: track
+            val account = route?.account?.id ?: playbackAccountFor(audioTrack)
+            val qualityIndex = route?.qualityIndex ?: requested
+            if (!track.localDownloadId.isNullOrBlank() || com.hypermusic.miuix.data.download.OfflineLibrary.find(audioTrack) != null ||
+                completeCachedAudio(audioTrack, account, qualityIndex) != null) return true
+            if (route == null && track.source == "netease" && track.isVip &&
+                (!NeteaseApi.isLoggedIn() || playbackVipType == 0)) return true
+            val audio = when {
+                route != null -> SharedPlaybackAccounts.audio(context, route).let {
+                    PreloadAudio(it.url, "$account:$qualityIndex:${it.quality}:${it.bitrate}:${it.extension}", it.bitrate, it.quality, it.preview)
+                }
+                track.source == "netease" -> {
+                    val cookie = account?.let(NeteaseApi::getAccountCookie)
+                    val (url, bitrate, type) = NeteaseApi.getSongUrl(track.id, AudioQuality.neteaseBitrate(requested), accountCookie = cookie).getOrThrow()
+                    PreloadAudio(url, "${account ?: "guest"}:$bitrate:$type", bitrate, AudioQuality.neteaseActual(bitrate, type))
+                }
+                track.source == "qqmusic" -> QqMusicApi.getSongAudio(track.id, track.platform.qqMediaMid, requested).getOrThrow().let {
+                    PreloadAudio(it.url, "${account ?: "guest"}:${it.quality}:${it.bitrate}:${it.extension}", it.bitrate, it.quality)
+                }
+                else -> resolveNewSourceAudio(track, requested).let {
+                    PreloadAudio(it.url, "${account ?: "guest"}:$requested:${it.quality}:${it.bitrate}", it.bitrate, it.quality, it.preview)
+                }
+            }
+            if (audio.preview) return true
+            val bytes = service.preloadAudio(audioTrack, audio.url, audio.format, limit)
+            if (bytes > 0) rememberCachedFormat(audioTrack, account, qualityIndex, audio.format, audio.bitrate, audio.quality)
+            return bytes > 0
+        } catch (error: CancellationException) { throw error }
+        catch (error: Exception) { Log.d("MusicPlayerViewModel", "Next audio preload failed", error); return false }
     }
 
     private fun bindMediaService() {
@@ -1640,30 +1814,7 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun fmPlayNext() {
-        if (additionalRadioId != null) { playAdditionalRadioNext(); return }
-        if (fmIndex + 1 >= fmPlaylist.size) {
-            val generation = playbackGeneration
-            val requestId = playTrackRequestId
-            viewModelScope.launch {
-                NeteaseApi.getPersonalFM().fold(
-                    onSuccess = { tracks ->
-                        if (!isFMMode || generation != playbackGeneration || requestId != playTrackRequestId) return@fold
-                        fmPlaylist = (fmPlaylist + tracks).distinctBy { it.source to it.id }
-                        if (fmIndex + 1 < fmPlaylist.size) {
-                            fmIndex++
-                            currentPlaylist = fmPlaylist
-                            playTrack(fmPlaylist[fmIndex])
-                        }
-                    },
-                    onFailure = { e ->
-                        Log.e("MusicPlayerViewModel", "Failed to load more FM: ${e.message}")
-                    }
-                )
-            }
-        } else {
-            fmIndex++
-            playTrack(fmPlaylist[fmIndex])
-        }
+        if (isFMMode && additionalRadioJob?.isActive != true) advanceRecommendation()
     }
 
     fun fmPlayPrevious() {
@@ -1713,34 +1864,6 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
                     _toastMessage.trySend(e.message ?: "电台加载失败")
                 }
             }
-        }
-    }
-
-    private fun playAdditionalRadioNext() {
-        if (additionalRadioJob?.isActive == true) return
-        val id = additionalRadioId ?: return
-        if (fmIndex + 1 < fmPlaylist.size) {
-            fmIndex++; playTrack(fmPlaylist[fmIndex]); return
-        }
-        val generation = playbackGeneration
-        val platform = PlatformManager.current
-        val stamp = additionalRecommendations.accountStamp(platform)
-        additionalRadioJob = viewModelScope.launch {
-            try {
-                var next = additionalRecommendations.radio(id, first = false)
-                val recent = fmPlaylist.takeLast(20).map { it.id }.toSet()
-                val fresh = next.filterNot { it.id in recent }
-                if (fresh.isNotEmpty()) next = fresh
-                if (generation != playbackGeneration || platform != PlatformManager.current || id != additionalRadioId ||
-                    stamp != additionalRecommendations.accountStamp(platform)) return@launch
-                // Bound retained radio history while keeping previous-track navigation.
-                val historyStart = (fmIndex - 49).coerceAtLeast(0)
-                fmPlaylist = fmPlaylist.drop(historyStart) + next
-                fmIndex = fmIndex - historyStart + 1
-                currentPlaylist = fmPlaylist
-                fmPlaylist.getOrNull(fmIndex)?.let(::playTrack)
-            } catch (e: kotlinx.coroutines.CancellationException) { throw e }
-            catch (e: Exception) { _toastMessage.trySend(e.message ?: "电台续播失败，请重试") }
         }
     }
 
@@ -1911,36 +2034,62 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
     }
 
     fun intelligencePlayNext() {
-        if (intelligencePlaylist.isEmpty()) return
-        if (intelligenceIndex < intelligencePlaylist.size - 1) {
-            intelligenceIndex++
-            playTrack(intelligencePlaylist[intelligenceIndex])
-            return
-        }
-        // 到末尾：以当前曲目为种子续拉下一批推荐
-        val last = intelligencePlaylist.last()
-        val pid = intelligencePlaylistId.ifBlank { resolveLikedPlaylistId() }
-        if (pid.isBlank()) return
-        val requestId = playTrackRequestId
+        if (isIntelligenceMode && intelligencePlaylist.isNotEmpty()) advanceRecommendation()
+    }
+
+    private fun advanceRecommendation() {
+        val request = playTrackRequestId
         viewModelScope.launch {
-            NeteaseApi.getIntelligenceList(last.id, pid).fold(
-                onSuccess = { more ->
-                    if (!isIntelligenceMode || requestId != playTrackRequestId) return@fold
-                    val known = intelligencePlaylist.map { it.id }.toSet()
-                    val fresh = more.filter { it.id !in known }
-                    intelligencePlaylist = intelligencePlaylist + fresh
-                    if (intelligenceIndex + 1 < intelligencePlaylist.size) {
-                        intelligenceIndex++
-                        currentPlaylist = intelligencePlaylist
-                        playTrack(intelligencePlaylist[intelligenceIndex])
-                    } else {
-                        Log.d("MusicPlayerViewModel", "Intelligence mode: no more recommendations")
-                    }
-                },
-                onFailure = { e ->
-                    Log.e("MusicPlayerViewModel", "Intelligence mode load more failed: ${e.message}")
+            val next = adjacentTrack(1) ?: if (refillRecommendations(showError = true)) adjacentTrack(1) else null
+            if (next == null || request != playTrackRequestId || !isFMMode && !isIntelligenceMode) return@launch
+            if (isFMMode) fmIndex++ else intelligenceIndex++
+            playTrack(next)
+        }
+    }
+
+    private suspend fun refillRecommendations(showError: Boolean = false): Boolean {
+        val request = playTrackRequestId
+        val generation = playbackGeneration
+        val intelligence = isIntelligenceMode
+        val fm = isFMMode
+        val radio = additionalRadioId
+        val platform = PlatformManager.current
+        val account = radio?.let { additionalRecommendations.accountStamp(platform) }
+        fun isCurrent() = request == playTrackRequestId && generation == playbackGeneration &&
+            intelligence == isIntelligenceMode && fm == isFMMode && radio == additionalRadioId && platform == PlatformManager.current &&
+            (radio == null || account == additionalRecommendations.accountStamp(platform))
+        return recommendationRefill.withLock {
+            if (!isCurrent() || !intelligence && !fm) return@withLock false
+            if (adjacentTrack(1) != null) return@withLock true
+            try {
+                if (intelligence) {
+                    val seed = intelligencePlaylist.lastOrNull()?.id ?: return@withLock false
+                    val playlist = intelligencePlaylistId.ifBlank { resolveLikedPlaylistId() }
+                    if (playlist.isBlank()) return@withLock false
+                    val more = NeteaseApi.getIntelligenceList(seed, playlist).getOrThrow()
+                    if (!isCurrent()) return@withLock false
+                    intelligencePlaylist = (intelligencePlaylist + more).distinctBy { it.source to it.id }
+                    currentPlaylist = intelligencePlaylist
+                } else {
+                    val more = if (radio != null) additionalRecommendations.radio(radio, first = false)
+                        else NeteaseApi.getPersonalFM().getOrThrow()
+                    if (!isCurrent()) return@withLock false
+                    if (radio != null) {
+                        val recent = fmPlaylist.takeLast(20).map { it.id }.toSet()
+                        val fresh = more.filterNot { it.id in recent }.ifEmpty { more }
+                        val historyStart = (fmIndex - 49).coerceAtLeast(0)
+                        fmPlaylist = fmPlaylist.drop(historyStart) + fresh
+                        fmIndex -= historyStart
+                    } else fmPlaylist = (fmPlaylist + more).distinctBy { it.source to it.id }
+                    currentPlaylist = fmPlaylist
                 }
-            )
+                adjacentTrack(1) != null
+            } catch (error: CancellationException) { throw error }
+            catch (error: Exception) {
+                Log.d("MusicPlayerViewModel", "Recommendation refill failed", error)
+                if (showError && radio != null && isCurrent()) _toastMessage.trySend(error.message ?: "电台续播失败，请重试")
+                false
+            }
         }
     }
 
@@ -2437,7 +2586,8 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         searchState = SearchState()
     }
 
-    fun playTrack(track: Track) {
+    fun playTrack(requestedTrack: Track) {
+        val track = preloadedInfo?.takeIf { it.target.track == requestedTrack }?.track ?: requestedTrack
         if (!trackBelongsToCurrentPlatform(track)) return
         if (com.hypermusic.miuix.data.download.OfflineLibrary.versions(track).size > 1) {
             com.hypermusic.miuix.data.download.Downloads.requestLocalVersion(track) { chosen ->
@@ -2450,6 +2600,9 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
         activeCrossPlayback = null
         val requestId = ++playTrackRequestId
+        metadataPreload?.cancel()
+        mediaPreload?.cancel()
+        recommendationPreload?.cancel()
         val generation = playbackGeneration
         val downloaded = if (SharedPlaybackAccounts.isCrossPlatform(getApplication(), track)) null
             else com.hypermusic.miuix.data.download.OfflineLibrary.find(track)
@@ -2728,6 +2881,18 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
         }
     }
 
+    internal fun adjacentTrack(step: Int): Track? {
+        return when {
+            isFMMode -> fmPlaylist.getOrNull(fmIndex + step)
+            isIntelligenceMode -> intelligencePlaylist.getOrNull(intelligenceIndex + step)
+            else -> {
+                val current = playerState.currentTrack ?: return null
+                val index = currentPlaylist.indexOfFirst { it.hasSameQueueIdentity(current) }
+                if (index < 0) null else currentPlaylist.getOrNull(index + step)
+            }
+        }
+    }
+
     fun playPrevious() {
         if (isFMMode) { fmPlayPrevious(); return }
         val current = playerState.currentTrack ?: return
@@ -2812,6 +2977,14 @@ class MusicPlayerViewModel(application: Application) : AndroidViewModel(applicat
             mediaPlaybackService?.updateLyrics(result.lyrics)
         }
         lyricsLoadJob = viewModelScope.launch {
+            val prepared = preloadedInfo?.takeIf {
+                preferDownload && it.track == track && it.target.lyricSettings == preloadLyricSettings(track)
+            }?.lyrics
+            if (prepared != null) {
+                publish(prepared)
+                preloadedInfo = null
+                return@launch
+            }
             LyricsRepository.load(track, preferDownload = preferDownload) { provisional ->
                 withContext(Dispatchers.Main.immediate) { publish(provisional) }
             }.fold(

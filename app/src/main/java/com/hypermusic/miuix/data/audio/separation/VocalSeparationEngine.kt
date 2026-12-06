@@ -240,6 +240,11 @@ object VocalSeparationEngine {
 
     fun listCacheEntries(): List<VocalSeparationCacheEntry> = cache?.listEntries() ?: emptyList()
 
+    internal fun backupCache(context: Context): VocalSeparationCache = synchronized(this) {
+        init(context)
+        checkNotNull(cache)
+    }
+
     suspend fun trimCacheToBudget() {
         val currentId = activeEntry?.id
         withContext(Dispatchers.IO) { cache?.trimToBudget(keepId = currentId) }

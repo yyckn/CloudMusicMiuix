@@ -433,7 +433,7 @@ fun SearchPage(
                 // 歌手与专辑区域
                 item { TrackPlayNextSection(selectedTrack) { showMore = false; viewModel.addToPlayNext(it) } }
 
-                item { SmallTitle("歌手与专辑") }
+                item { SmallTitle("歌曲信息") }
                 item {
                     Card(
                         modifier = Modifier
@@ -551,12 +551,13 @@ private fun SearchResultRow(title: String, summary: String, image: String, round
                             isPlaying: Boolean = false, titleMatches: List<IntRange> = emptyList(),
                             summaryMatches: List<IntRange> = emptyList(), onClick: () -> Unit,
                             trailing: @Composable (() -> Unit)? = null) {
-    val primaryColor = MiuixTheme.colorScheme.primary
+    val rowColors = com.hypermusic.miuix.ui.components.songRowColors(isPlaying)
+    val primaryColor = rowColors.accent
     val titleText = remember(title, titleMatches, primaryColor) { highlightSearchText(title, titleMatches, primaryColor) }
     val summaryText = remember(summary, summaryMatches, primaryColor) { highlightSearchText(summary, summaryMatches, primaryColor) }
     Card(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp),
-        colors = CardDefaults.defaultColors(color = com.hypermusic.miuix.ui.components.songRowBackground(isPlaying)),
+        colors = CardDefaults.defaultColors(color = rowColors.background),
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
         onClick = onClick
@@ -567,14 +568,14 @@ private fun SearchResultRow(title: String, summary: String, image: String, round
             Spacer(Modifier.width(12.dp))
         }, endActions = { trailing?.invoke() }) {
             Text(titleText, fontSize = MiuixTheme.textStyles.headline1.fontSize, fontWeight = FontWeight.Medium,
-                color = if (isPlaying) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = rowColors.title, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (vip) {
-                    Text("VIP", fontSize = 10.sp, color = MiuixTheme.colorScheme.primary,
-                        modifier = Modifier.border(1.dp, MiuixTheme.colorScheme.primary, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
+                    Text("VIP", fontSize = 10.sp, color = primaryColor,
+                        modifier = Modifier.border(1.dp, primaryColor, RoundedCornerShape(4.dp)).padding(horizontal = 4.dp, vertical = 1.dp))
                     Spacer(Modifier.width(4.dp))
                 }
-                Text(summaryText, style = MiuixTheme.textStyles.body2, color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                Text(summaryText, style = MiuixTheme.textStyles.body2, color = rowColors.summary,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

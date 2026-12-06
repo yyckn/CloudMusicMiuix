@@ -32,6 +32,7 @@ import top.yukonga.miuix.kmp.overlay.OverlayDialog
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Close
 import top.yukonga.miuix.kmp.icon.extended.Download
+import top.yukonga.miuix.kmp.icon.extended.Settings
 import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import java.time.*
@@ -50,7 +51,7 @@ private fun listeningBarCardMaxWidth(barCount: Int) =
 
 @Composable
 fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, onComment: (Track) -> Unit,
-    modifier: Modifier = Modifier, onArtist: (String) -> Unit = {}, onAlbum: (Long) -> Unit = {}) {
+    modifier: Modifier = Modifier, onArtist: (String) -> Unit = {}, onAlbum: (Long) -> Unit = {}, onSettings: () -> Unit = {}) {
     val openPlaylistPicker = LocalOpenTrackPlaylistPicker.current
     val context = LocalContext.current
     val accountId = NeteaseApi.getAccounts().getOrNull(viewModel.dataAccountIndex)?.userId
@@ -60,6 +61,8 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
     val offset = session.offsets[tab]
     val records = session.records
     val cloudRecords = session.cloudRecords
+    val settings by ListeningHistorySettings.state.collectAsState()
+    LaunchedEffect(Unit) { ListeningHistory.pruneExpired() }
     val revision by ListeningHistory.changes.collectAsState()
     var selected by remember { mutableStateOf<Track?>(null) }
     var showMore by remember { mutableStateOf(false) }
@@ -131,9 +134,17 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
         catch (error: Exception) { remoteError = error.message ?: "获取网易云听歌记录失败"; period.attempted = true }
         finally { loading = false; refreshing = false }
     }
-    val timeline = session.timeline
-    val stats = remember(timeline, remote, start, end) {
-        ListeningHistoryMerger.stats(timeline, remote?.summaries().orEmpty(), start, end)
+    val timeline = remember(session.timeline, settings.mode, records, cloudRecords, accountId) {
+        if (settings.mode == ListeningTimeMode.Combined) session.timeline
+        else ListeningHistoryMerger.timelineForMode(records, cloudRecords, accountId, settings.mode)
+    }
+    val zone = ZoneId.systemDefault()
+    val dailyRows = remember(timeline, zone, tab) {
+        if (tab == 0) ListeningHistoryMerger.dailyRows(timeline, zone) else emptyMap()
+    }
+    val report = remote.takeUnless { settings.mode == ListeningTimeMode.Device }
+    val stats = remember(timeline, report, start, end) {
+        ListeningHistoryMerger.stats(timeline, report?.summaries().orEmpty(), start, end)
     }
     val days = stats.days
     val scrollBehavior = MiuixScrollBehavior()
@@ -145,6 +156,7 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
             TopAppBar(title = "听歌记录", largeTitle = "听歌记录", scrollBehavior = scrollBehavior,
                 defaultWindowInsetsPadding = false,
                 color = if (backdrop != null) androidx.compose.ui.graphics.Color.Transparent else MiuixTheme.colorScheme.surface,
+                actions = { IconButton(onClick = onSettings) { Icon(MiuixIcons.Settings, "听歌记录设置") } },
                 navigationIcon = { PageBackButton(onClick = onBack) })
         }
     }) { padding ->
@@ -158,9 +170,15 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
             contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = top, bottom = FeedBottomPads.Standard)) {
             item { TabRow(listOf("日", "周", "月", "年"), tab, { tab = it }, Modifier.fillMaxWidth().padding(vertical = 8.dp)) }
             if (tab == 0) {
-                if (timeline.isEmpty() && !session.reading && !loading) item { HistoryNote("听歌超过10秒后，将在这里记录歌曲和播放时间") }
+                if (timeline.isEmpty() && !session.reading && !loading) item {
+                    HistoryNote(when {
+                        settings.mode == ListeningTimeMode.Cloud -> "暂无网易云听歌记录"
+                        !settings.recording -> "已关闭记录听歌记录"
+                        else -> "听歌超过10秒后，将在这里记录歌曲和播放时间"
+                    })
+                }
                 if ((loading || session.reading) && timeline.isEmpty()) item { Box(Modifier.fillMaxWidth().padding(8.dp), contentAlignment = Alignment.Center) { InfiniteProgressIndicator() } }
-                timeline.groupBy { Instant.ofEpochMilli(it.playedAt).atZone(ZoneId.systemDefault()).toLocalDate() }.forEach { (date, entries) ->
+                dailyRows.forEach { (date, entries) ->
                     item(key = date.toString()) {
                         // The list already contributes 12dp: keep the standard 28dp title inset.
                         SmallTitle(ListeningStats.dateLabel(date), insideMargin = PaddingValues(horizontal = 16.dp, vertical = 8.dp))
@@ -179,7 +197,12 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
                             durationLabel = record.track.duration.takeIf { it >= 3_600_000L }?.let { ListeningStats.duration(it) })
                     }
                 }
-                item { HistoryNote(if (cloudRecords.isNotEmpty()) "已自动合并本机与网易云记录，相同播放不会重复显示" else remoteError ?: "云端最近播放最多返回300条，已获取的记录会保存在本机") }
+                item { HistoryNote(when {
+                    settings.mode == ListeningTimeMode.Device -> "仅显示当前设备的听歌记录"
+                    settings.mode == ListeningTimeMode.Cloud -> remoteError ?: "仅显示网易云最近播放记录"
+                    cloudRecords.isNotEmpty() -> "已自动合并本机与网易云记录，相同播放不会重复显示"
+                    else -> remoteError ?: "网易云最近播放最多返回300条，成功刷新后更新本机缓存"
+                }) }
             } else {
                 item {
                     Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -219,13 +242,18 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
                     }
                 }
                 item { HistoryNote(when {
+                    settings.mode == ListeningTimeMode.Device -> "仅按当前设备的听歌记录计算"
+                    settings.mode == ListeningTimeMode.Cloud -> (remoteError ?: "仅按网易云听歌记录计算") +
+                        if (stats.estimatedDays) "；部分日期含估算时长" else ""
                     remote?.stale == true -> "云端部分数据暂不可用，保留上次报告并合并本机记录" + if (stats.estimatedDays) "；部分日期含估算时长" else ""
                     remote?.connected == true -> "已合并本机与网易云听歌记录" + if (stats.estimatedDays) "；部分日期时长按云端歌曲长度估算，官方总时长与图表可能不同" else "；官方数据按网易云更新周期刷新"
                     cloudRecords.isNotEmpty() -> "当前显示已保存的本机与网易云记录；${remoteError ?: "云端更新中"}" + if (stats.estimatedDays) "；云端缺失的收听时长按歌曲长度估算" else ""
                     else -> "${remoteError ?: "正在获取网易云听歌报告"}。当前统计仅包含本机记录。"
                 }) }
-                remote?.cumulativeMs()?.let { total -> item { HistoryNote("网易云累计收听：${ListeningStats.duration(total)}") } }
-                if (records.any { it.eligible && !it.uploaded }) item { HistoryNote("有听歌记录等待同步。网络异常的记录将在下次打开应用时重试。") }
+                report?.cumulativeMs()?.let { total -> item { HistoryNote("网易云累计收听：${ListeningStats.duration(total)}") } }
+                if (settings.recording && settings.upload && records.any { it.eligible && !it.uploaded }) {
+                    item { HistoryNote("有听歌记录等待同步。网络异常的记录将在下次打开应用时重试。") }
+                }
             }
         }
         }
@@ -259,7 +287,7 @@ fun ListeningHistoryPage(viewModel: MusicPlayerViewModel, onBack: () -> Unit, on
                 }
                 item { TrackPlayNextSection(track) { showMore = false; viewModel.addToPlayNext(it) } }
 
-                item { SmallTitle("歌手") }
+                item { SmallTitle("歌曲信息") }
                 item {
                     Card(Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
                         colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer)) {

@@ -8,10 +8,8 @@ import top.yukonga.miuix.kmp.material.OfficialGlassTabs
 import top.yukonga.miuix.kmp.material.LocalSoftGlassEnabled
 import top.yukonga.miuix.kmp.material.LocalSoftGlassTabsEnabled
 
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Indication
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -35,13 +33,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CollectionInfo
 import androidx.compose.ui.semantics.CollectionItemInfo
@@ -56,10 +58,14 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.times
 import androidx.compose.ui.util.fastRoundToInt
+import top.yukonga.miuix.kmp.glass.TabSelectionDrag
+import top.yukonga.miuix.kmp.glass.dragTabSelection
+import top.yukonga.miuix.kmp.glass.tabIndicatorEdges
 import top.yukonga.miuix.kmp.squircle.squircleBackground
 import top.yukonga.miuix.kmp.squircle.squircleBorder
 import top.yukonga.miuix.kmp.squircle.squircleClip
 import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.utils.overScrollHorizontal
 
 /**
  * A [TabRow] with Miuix style.
@@ -217,10 +223,8 @@ fun TabRowWithContour(
     interactionSource: MutableInteractionSource? = null,
     indication: Indication? = null,
 ) {
-    if (LocalSoftGlassEnabled.current && LocalSoftGlassTabsEnabled.current) {
-        OfficialGlassTabs(tabs, selectedTabIndex, onTabSelected, modifier, height, itemSpacing, true)
-        return
-    }
+    if (tabs.isEmpty()) return
+    val selectedIndex = selectedTabIndex.coerceIn(0, tabs.lastIndex)
     val currentOnTabSelected by rememberUpdatedState(onTabSelected)
     val contourPadding = 5.dp
     val outerCornerRadius = cornerRadius + contourPadding
@@ -242,52 +246,67 @@ fun TabRowWithContour(
             listState = listState,
         )
         val density = LocalDensity.current
-        val tabWidthPx = with(density) { config.tabWidth.toPx() }
-        val spacingPx = with(density) { itemSpacing.toPx() }
-        val indicatorOffset = remember { Animatable(0f) }
-        val availableWidth = this.maxWidth
+        val tabWidthPx = with(density) { config.tabWidth.roundToPx().toFloat() }
+        val spacingPx = with(density) { itemSpacing.roundToPx().toFloat() }
+        val trackWidthPx = with(density) { lazyRowAvailableWidth.toPx() }.coerceAtLeast(0f)
+        val stride = tabWidthPx + spacingPx
+        val contentWidth = stride * tabs.size - spacingPx
+        // An even division of the track can round each tab up by a fraction of a pixel.
+        val scrollable = contentWidth - trackWidthPx > tabs.size / 2f + 1f
+        if (!scrollable && LocalSoftGlassEnabled.current && LocalSoftGlassTabsEnabled.current) {
+            OfficialGlassTabs(tabs, selectedIndex, onTabSelected, Modifier.fillMaxSize(), height, itemSpacing, true)
+            return@BoxWithConstraints
+        }
+        val drag = remember { mutableStateOf<TabSelectionDrag?>(null) }
+        val indicatorEdges = key(stride, trackWidthPx, tabs.size) {
+            tabIndicatorEdges(selectedIndex * stride, tabWidthPx, trackWidthPx, drag.value)
+        }
         var lastSettledSelectedTabIndex by remember(config.listState) { mutableIntStateOf(-1) }
 
-        LaunchedEffect(selectedTabIndex, tabWidthPx, spacingPx) {
-            val target = selectedTabIndex * (tabWidthPx + spacingPx)
-            if (lastSettledSelectedTabIndex < 0 || lastSettledSelectedTabIndex == selectedTabIndex) {
-                indicatorOffset.snapTo(target)
-            } else {
-                indicatorOffset.animateTo(target, tween(200, easing = LinearEasing))
+        LaunchedEffect(selectedIndex, lazyRowAvailableWidth, config.listState, config.tabWidth, scrollable) {
+            if (!scrollable) {
+                config.listState.scrollToItem(0)
+                return@LaunchedEffect
             }
-        }
-
-        LaunchedEffect(selectedTabIndex, availableWidth, config.listState, config.tabWidth) {
-            val centerOffset = (availableWidth - (contourPadding * 2) - config.tabWidth) / 2
+            val centerOffset = (lazyRowAvailableWidth - config.tabWidth) / 2
             val offsetPx = with(density) { -centerOffset.toPx() }.fastRoundToInt()
-            if (lastSettledSelectedTabIndex < 0 || lastSettledSelectedTabIndex == selectedTabIndex) {
-                config.listState.scrollToItem(selectedTabIndex, offsetPx)
+            if (lastSettledSelectedTabIndex < 0 || lastSettledSelectedTabIndex == selectedIndex) {
+                config.listState.scrollToItem(selectedIndex, offsetPx)
             } else {
-                config.listState.animateScrollToItem(selectedTabIndex, offsetPx)
+                config.listState.animateScrollToItem(selectedIndex, offsetPx)
             }
-            lastSettledSelectedTabIndex = selectedTabIndex
+            lastSettledSelectedTabIndex = selectedIndex
         }
 
-        val scrollOffset by remember {
+        val scrollOffset by remember(config.listState, stride) {
             derivedStateOf {
                 val state = config.listState
                 val firstIndex = state.firstVisibleItemIndex
                 val firstOffset = state.firstVisibleItemScrollOffset
-                firstIndex * (tabWidthPx + spacingPx) + firstOffset
+                firstIndex * stride + firstOffset
             }
         }
 
+        val gestures = if (scrollable) Modifier.overScrollHorizontal(nestedScrollToParent = false)
+            else Modifier.dragTabSelection(tabs.size, tabWidthPx, spacingPx, drag, onTabSelected)
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .glassTabBackground(color = colors.backgroundColor(false), radius = outerCornerRadius)
-                .padding(contourPadding),
+                .padding(contourPadding)
+                .clipToBounds()
+                .then(gestures),
         ) {
             Box(
                 Modifier
-                    .offset { IntOffset((indicatorOffset.value - scrollOffset).fastRoundToInt(), 0) }
-                    .width(config.tabWidth)
                     .fillMaxHeight()
+                    .layout { measurable, constraints ->
+                        val edges = indicatorEdges()
+                        val left = (edges.x - scrollOffset).fastRoundToInt()
+                        val width = (edges.y - edges.x).fastRoundToInt().coerceIn(0, constraints.maxWidth)
+                        val indicator = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
+                        layout(constraints.maxWidth, indicator.height) { indicator.placeRelative(left, 0) }
+                    }
                     .glassTabBackground(color = colors.backgroundColor(true), radius = config.cornerRadius),
             )
             LazyRow(
@@ -300,16 +319,17 @@ fun TabRowWithContour(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(itemSpacing),
                 overscrollEffect = null,
+                userScrollEnabled = scrollable,
             ) {
                 itemsIndexed(tabs) { index, tabText ->
                     TabItemWithContour(
                         text = tabText,
                         index = index,
-                        isSelected = selectedTabIndex == index,
+                        isSelected = selectedIndex == index,
                         onClick = { currentOnTabSelected.invoke(index) },
                         cornerRadius = config.cornerRadius,
                         width = config.tabWidth,
-                        color = colors.contentColor(selectedTabIndex == index),
+                        color = colors.contentColor(selectedIndex == index),
                         contentAlignment = contentAlignment,
                         interactionSource = interactionSource,
                         indication = indication,
@@ -334,6 +354,7 @@ private fun TabItem(
     indication: Indication? = null,
 ) {
     val outlineColor = MiuixTheme.colorScheme.outline
+    val pressIndication = indication ?: LocalIndication.current
     Box(
         modifier = Modifier
             .fillMaxHeight()
@@ -343,14 +364,13 @@ private fun TabItem(
                 color = { outlineColor },
                 cornerRadius = cornerRadius,
             )
-            // Clip only when an indication is supplied, to skip squircleClip's offscreen layer by default.
-            .then(if (indication != null) Modifier.squircleClip(cornerRadius) else Modifier)
+            .squircleClip(cornerRadius)
             .selectable(
                 selected = isSelected,
                 onClick = onClick,
                 role = Role.Tab,
                 interactionSource = interactionSource,
-                indication = indication,
+                indication = pressIndication,
             )
             .semantics {
                 collectionItemInfo = CollectionItemInfo(
@@ -387,18 +407,18 @@ private fun TabItemWithContour(
     interactionSource: MutableInteractionSource? = null,
     indication: Indication? = null,
 ) {
+    val pressIndication = indication ?: LocalIndication.current
     Box(
         modifier = Modifier
             .fillMaxHeight()
             .width(width)
-            // Clip only when an indication is supplied, to skip squircleClip's offscreen layer by default.
-            .then(if (indication != null) Modifier.squircleClip(cornerRadius) else Modifier)
+            .squircleClip(cornerRadius)
             .selectable(
                 selected = isSelected,
                 onClick = onClick,
                 role = Role.Tab,
                 interactionSource = interactionSource,
-                indication = indication,
+                indication = pressIndication,
             )
             .semantics {
                 collectionItemInfo = CollectionItemInfo(

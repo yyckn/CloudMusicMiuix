@@ -45,6 +45,7 @@ internal fun PageContentMenu(
     downloadEnabled: Boolean = true,
     loadAll: (suspend () -> List<Track>)? = null,
     onShowDownloads: (() -> Unit)? = null,
+    extraItems: List<DropdownItem> = emptyList(),
 ) {
     WindowIconDropdownMenu(entry = DropdownEntry(items = buildList {
         add(DropdownItem("搜索当前页面内容",
@@ -56,6 +57,7 @@ internal fun PageContentMenu(
         else add(DropdownItem("批量下载", enabled = downloadEnabled && tracks.isNotEmpty(),
             icon = { Icon(MiuixIcons.Download, null, modifier = it.size(24.dp)) },
             onClick = { BatchDownloads.open(tracks, loadAll) }))
+        addAll(extraItems)
     })) {
         Icon(MiuixIcons.More, contentDescription = "更多")
     }

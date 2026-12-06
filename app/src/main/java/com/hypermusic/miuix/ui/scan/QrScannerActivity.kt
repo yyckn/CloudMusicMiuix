@@ -8,7 +8,9 @@ import android.os.Bundle
 import android.view.ScaleGestureDetector
 import android.widget.Toast
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
@@ -43,10 +45,12 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import com.hypermusic.miuix.data.api.UserCredentialLink
-import com.hypermusic.miuix.ui.theme.CloudMusicMiuixTheme
 import top.yukonga.miuix.kmp.basic.*
 import top.yukonga.miuix.kmp.icon.MiuixIcons
 import top.yukonga.miuix.kmp.icon.extended.Image
+import top.yukonga.miuix.kmp.theme.ColorSchemeMode
+import top.yukonga.miuix.kmp.theme.MiuixTheme
+import top.yukonga.miuix.kmp.theme.ThemeController
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -72,7 +76,12 @@ class QrScannerActivity : ComponentActivity() {
     }
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        previewView = PreviewView(this)
+        val transparentBar = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+        enableEdgeToEdge(statusBarStyle = transparentBar, navigationBarStyle = transparentBar)
+        window.isNavigationBarContrastEnforced = false
+        previewView = PreviewView(this).apply {
+            implementationMode = PreviewView.ImplementationMode.COMPATIBLE
+        }
         val detector = ScaleGestureDetector(this, object : ScaleGestureDetector.SimpleOnScaleGestureListener() {
             override fun onScale(detector: ScaleGestureDetector): Boolean {
                 val active = camera ?: return false
@@ -82,38 +91,79 @@ class QrScannerActivity : ComponentActivity() {
             }
         })
         previewView.setOnTouchListener { _, event -> detector.onTouchEvent(event); true }
-        setContent { CloudMusicMiuixTheme {
-            Scaffold(topBar = {
-                SmallTopAppBar(title = "扫描二维码", navigationIcon = {
-                    IconButton(onClick = { finish() }) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回") }
-                }, actions = {
-                    IconButton(onClick = { gallery.launch("image/*") }) {
-                        Icon(MiuixIcons.Image, contentDescription = "相册")
+        setContent {
+            MiuixTheme(controller = remember { ThemeController(ColorSchemeMode.Dark) }) {
+                Scaffold(
+                    containerColor = Color.Black,
+                    topBar = {
+                        SmallTopAppBar(
+                            title = "扫描二维码",
+                            color = Color.Black.copy(alpha = 0.3f),
+                            titleColor = Color.White,
+                            navigationIcon = {
+                                IconButton(onClick = { finish() }) {
+                                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "返回", tint = Color.White)
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = { gallery.launch("image/*") }) {
+                                    Icon(MiuixIcons.Image, contentDescription = "相册", tint = Color.White)
+                                }
+                                IconButton(onClick = {
+                                    camera?.let {
+                                        torch = !torch
+                                        it.cameraControl.enableTorch(torch)
+                                    }
+                                }) {
+                                    Icon(
+                                        if (torch) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
+                                        contentDescription = if (torch) "关闭闪光灯" else "打开闪光灯",
+                                        tint = Color.White,
+                                    )
+                                }
+                            },
+                        )
+                    },
+                ) { padding ->
+                    Box(Modifier.fillMaxSize()) {
+                        AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
+                        Canvas(Modifier.fillMaxSize()) {
+                            // Keep the target in the safe content area while dimming the entire camera preview.
+                            val areaLeft = padding.calculateLeftPadding(layoutDirection).toPx()
+                            val areaTop = padding.calculateTopPadding().toPx()
+                            val areaWidth = size.width - areaLeft - padding.calculateRightPadding(layoutDirection).toPx()
+                            val areaHeight = size.height - areaTop - padding.calculateBottomPadding().toPx()
+                            val side = minOf(areaWidth, areaHeight).coerceAtLeast(0f) * 0.7f
+                            val left = areaLeft + (areaWidth - side) / 2f
+                            val top = areaTop + (areaHeight - side) / 2f
+                            val radius = CornerRadius(20.dp.toPx())
+                            val cutout = Path().apply {
+                                addRoundRect(RoundRect(left, top, left + side, top + side, radius))
+                            }
+                            clipPath(cutout, clipOp = ClipOp.Difference) {
+                                drawRect(Color.Black.copy(alpha = 0.5f))
+                            }
+                            drawRoundRect(
+                                Color.White,
+                                topLeft = Offset(left, top),
+                                size = Size(side, side),
+                                cornerRadius = radius,
+                                style = Stroke(width = 2.dp.toPx()),
+                            )
+                        }
+                        error?.let {
+                            Text(
+                                it,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                                    .padding(bottom = padding.calculateBottomPadding())
+                                    .padding(24.dp),
+                                color = Color.White,
+                            )
+                        }
                     }
-                    IconButton(onClick = {
-                        camera?.let { torch = !torch; it.cameraControl.enableTorch(torch) }
-                    }) {
-                        Icon(if (torch) Icons.Filled.FlashlightOn else Icons.Filled.FlashlightOff,
-                            contentDescription = if (torch) "关闭闪光灯" else "打开闪光灯")
-                    }
-                })
-            }) { padding ->
-                Box(Modifier.fillMaxSize().padding(padding), contentAlignment = Alignment.Center) {
-                    AndroidView(factory = { previewView }, modifier = Modifier.fillMaxSize())
-                    Canvas(Modifier.fillMaxSize()) {
-                        val side = minOf(size.width, size.height) * 0.7f
-                        val left = (size.width - side) / 2f
-                        val top = (size.height - side) / 2f
-                        val radius = 20.dp.toPx()
-                        val cutout = Path().apply { addRoundRect(RoundRect(left, top, left + side, top + side, CornerRadius(radius))) }
-                        clipPath(cutout, clipOp = ClipOp.Difference) { drawRect(Color.Black.copy(alpha = 0.5f)) }
-                        drawRoundRect(Color.White, topLeft = Offset(left, top), size = Size(side, side),
-                            cornerRadius = CornerRadius(radius), style = Stroke(width = 2.dp.toPx()))
-                    }
-                    error?.let { Text(it, modifier = Modifier.align(Alignment.BottomCenter).padding(24.dp), color = Color.White) }
                 }
             }
-        } }
+        }
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) startCamera()
         else cameraPermission.launch(Manifest.permission.CAMERA)
     }

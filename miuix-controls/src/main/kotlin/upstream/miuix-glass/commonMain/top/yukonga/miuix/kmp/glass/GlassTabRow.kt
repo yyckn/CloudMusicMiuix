@@ -4,7 +4,6 @@
 package top.yukonga.miuix.kmp.glass
 
 import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -19,10 +18,10 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -31,6 +30,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
@@ -43,7 +43,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.glass.backdrop.Backdrop
 import top.yukonga.miuix.kmp.material.EdgeStroke
@@ -461,20 +460,15 @@ fun GlassSegmentedTabRow(
     var trackWidth by remember { mutableIntStateOf(0) }
     val density = LocalDensity.current
     val gap = with(density) { GlassSegmentedTabRowDefaults.TabGap.toPx() }
-    val slot = if (trackWidth <= 0) 0f else (trackWidth - gap * (tabs.size - 1)) / tabs.size
-    val targetLeft = index * (slot + gap)
-    val offset = remember { Animatable(0f) }
-    val span = remember { Animatable(0f) }
-
-    LaunchedEffect(targetLeft, slot) {
-        if (slot <= 0f) return@LaunchedEffect
-        if (span.value <= 0f) {
-            offset.snapTo(targetLeft)
-            span.snapTo(slot)
-            return@LaunchedEffect
-        }
-        launch { offset.animateTo(targetLeft, GlassMotion.default()) }
-        launch { span.animateTo(slot, GlassMotion.default()) }
+    val slot = ((trackWidth - gap * (tabs.size - 1)) / tabs.size).coerceAtLeast(0f)
+    val drag = remember { mutableStateOf<TabSelectionDrag?>(null) }
+    val interactions = remember(tabs) { List(tabs.size) { MutableInteractionSource() } }
+    val touchPressedIndex = interactions.map { it.collectIsPressedAsState().value }.indexOfFirst { it }
+    val dragTarget = drag.value
+    val pressedIndex = dragTarget?.index ?: touchPressedIndex
+    val indicatorIndex = if (pressedIndex >= 0) pressedIndex else index
+    val indicatorEdges = key(trackWidth, tabs.size, gap) {
+        tabIndicatorEdges(indicatorIndex * (slot + gap), slot, trackWidth.toFloat(), dragTarget)
     }
 
     val materialSurface = if (resolvedBackdrop == null) {
@@ -515,20 +509,26 @@ fun GlassSegmentedTabRow(
             .then(materialSurface)
             .background(trackColor.copy(alpha = trackColor.alpha * (1f - ramp)))
             .padding(GlassSegmentedTabRowDefaults.TrackPadding)
-            .onSizeChanged { trackWidth = it.width },
+            .onSizeChanged { trackWidth = it.width }
+            .dragTabSelection(tabs.size, slot, gap, drag, onSelect),
     ) {
-        Box(
+        GlassNavigationIndicator(
+            pressed = pressedIndex >= 0,
+            height = innerHeight,
+            color = indicatorColor,
+            pressedColor = indicatorColor.copy(alpha = (indicatorColor.alpha * 1.8f).coerceAtMost(0.45f)),
             modifier = Modifier
                 .fillMaxHeight()
                 .layout { measurable, constraints ->
-                    val width = span.value.roundToInt().coerceAtLeast(0)
+                    val edges = indicatorEdges()
+                    val bounds = navigationIndicatorBounds(edges.x, edges.y, constraints.maxWidth.toFloat(), 0f)
+                    val start = bounds.x.roundToInt()
+                    val width = (bounds.y.roundToInt() - start).coerceAtLeast(0)
                     val placeable = measurable.measure(constraints.copy(minWidth = width, maxWidth = width))
                     layout(constraints.maxWidth, placeable.height) {
-                        placeable.placeRelative(IntOffset(offset.value.roundToInt(), 0))
+                        placeable.placeRelative(IntOffset(start, 0))
                     }
-                }
-                .clip(indicatorShape)
-                .background(indicatorColor),
+                },
         )
         Row(
             modifier = Modifier.fillMaxHeight().selectableGroup(),
@@ -542,6 +542,11 @@ fun GlassSegmentedTabRow(
                         animationSpec = GlassMotion.navContent(),
                         label = "glassSegmentedTabContent",
                     )
+                    val labelAlpha = animateFloatAsState(
+                        targetValue = if (position == pressedIndex) GlassNavigationBarDefaults.PressedAlpha else 1f,
+                        animationSpec = GlassMotion.navContentFloat(),
+                        label = "glassSegmentedTabPress",
+                    )
                     Box(
                         modifier = Modifier
                             .weight(1f)
@@ -550,10 +555,11 @@ fun GlassSegmentedTabRow(
                             .selectable(
                                 selected = selected,
                                 role = Role.Tab,
-                                interactionSource = null,
+                                interactionSource = interactions[position],
                                 indication = null,
                             ) { onSelect(position) }
-                            .padding(horizontal = GlassSegmentedTabRowDefaults.TabPaddingHorizontal),
+                            .padding(horizontal = GlassSegmentedTabRowDefaults.TabPaddingHorizontal)
+                            .graphicsLayer { this.alpha = labelAlpha.value },
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(

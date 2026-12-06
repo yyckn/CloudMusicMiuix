@@ -29,6 +29,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
+import top.yukonga.miuix.kmp.material.LocalScaffoldBackgroundLayer
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
@@ -54,7 +55,9 @@ internal fun CoverDetailScaffold(
 ) {
     val backdrop = rememberPageBlurBackdrop()
     val leadingItemOffsets = remember(listState) { mutableStateOf(emptyList<Int>()) }
-    if (showCoverBackground && coverUrl.isNotBlank()) {
+    val customBackground = LocalScaffoldBackgroundLayer.current != null
+    val showDetailBackground = showCoverBackground && !customBackground
+    if (showDetailBackground && coverUrl.isNotBlank()) {
         LaunchedEffect(listState) {
             snapshotFlow {
                 val info = listState.layoutInfo
@@ -82,7 +85,7 @@ internal fun CoverDetailScaffold(
         null, is AsyncImagePainter.State.Error -> rememberMusicImageFallbackPainter()
         else -> remember { ColorPainter(Color.Transparent) }
     }
-    val backgroundCover = cover.takeIf { showCoverBackground }
+    val backgroundCover = cover.takeIf { showDetailBackground }
     val intrinsic = backgroundCover?.intrinsicSize
     val aspectRatio = if (intrinsic != null && intrinsic.isSpecified && intrinsic.width > 0f && intrinsic.height > 0f) {
         (intrinsic.width / intrinsic.height).takeIf { it.isFinite() && it > 0f }
@@ -91,7 +94,7 @@ internal fun CoverDetailScaffold(
     Scaffold(
         modifier = modifier,
         topBar = {
-            val barColor = if (backdrop != null || aspectRatio != null) Color.Transparent else MiuixTheme.colorScheme.surface
+            val barColor = if (backdrop != null || aspectRatio != null || customBackground) Color.Transparent else MiuixTheme.colorScheme.surface
             topBar(backdrop, barColor, headerCover)
         },
         floatingActionButton = floatingActionButton,

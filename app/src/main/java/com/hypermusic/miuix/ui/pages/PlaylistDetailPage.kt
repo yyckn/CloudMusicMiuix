@@ -51,6 +51,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
@@ -125,6 +127,7 @@ fun PlaylistDetailPage(
     isTopChart: Boolean = false,
     isLocalMusic: Boolean = false,
     onShowDownloads: () -> Unit = {},
+    extraMenuItems: List<top.yukonga.miuix.kmp.basic.DropdownItem> = emptyList(),
     trackQuality: (Track) -> String? = { null },
     trackFileSize: (Track) -> String? = { null },
     trackVersionCount: (Track) -> Int = { 1 },
@@ -232,7 +235,7 @@ fun PlaylistDetailPage(
                     scrollBehavior = scrollBehavior,
                     actions = {
                         PageContentMenu(pageSearch, playlistDetail?.tracks.orEmpty(), downloadEnabled = !isLoading,
-                            onShowDownloads = if (isLocalMusic) onShowDownloads else null)
+                            onShowDownloads = if (isLocalMusic) onShowDownloads else null, extraItems = extraMenuItems)
                     },
                     bottomContent = { PageContentSearchBar(pageSearch) },
                     navigationIcon = { PageBackButton(onClick = { if (pageSearch.active) pageSearch.close() else onBackClick() }) }
@@ -431,13 +434,13 @@ fun PlaylistDetailPage(
                         },
                         track = selectedTrack,
                         openPlaylistPicker = openPlaylistPicker,
-                        onDownload = { showMoreSheet = false; selectedTrack?.let(onDownload) },
+                        onDownload = if (isLocalMusic) null else ({ showMoreSheet = false; selectedTrack?.let(onDownload) }),
                         onComment = { showMoreSheet = false; selectedTrack?.let { onNavigateToComment(it.id, it.title) } })
                 }
 
                 item { TrackPlayNextSection(selectedTrack) { showMoreSheet = false; onPlayNext(it) } }
 
-                item { SmallTitle("歌手与专辑") }
+                item { SmallTitle("歌曲信息") }
                 item {
                     Card(
                         modifier = Modifier
@@ -521,8 +524,8 @@ fun PlaylistDetailPage(
                     ) {
                         if (isLocalMusic) {
                             val entry = selectedTrack?.let { com.hypermusic.miuix.data.download.OfflineLibrary.find(it) }
-                            ArrowPreference(title = "分享文件", startAction = { Icon(MiuixIcons.Share, null) }, enabled = entry != null, onClick = { entry?.let(fileActions.share) })
-                            ArrowPreference(title = "导出文件", startAction = { Icon(MiuixIcons.Download, null) }, enabled = entry != null, onClick = { entry?.let(fileActions.export) })
+                            ArrowPreference(title = "分享文件", startAction = { Icon(MiuixIcons.Share, null) }, enabled = entry != null, onClick = { entry?.let(fileActions::share) })
+                            ArrowPreference(title = "导出文件", startAction = { Icon(MiuixIcons.Download, null) }, enabled = entry != null, onClick = { entry?.let(fileActions::export) })
                             ArrowPreference(title = "删除文件", startAction = { Icon(MiuixIcons.Delete, null) }, enabled = entry != null, onClick = {
                                 showMoreSheet = false
                                 entry?.let { com.hypermusic.miuix.data.download.Downloads.remove(it.id) }
@@ -704,10 +707,19 @@ internal fun SharedTrackRow(
     highlightSearchMatches: Boolean = false,
 ) {
     val highlights = track.qqSearchHighlights.takeIf { highlightSearchMatches }
-    val primaryColor = MiuixTheme.colorScheme.primary
+    val rowColors = com.hypermusic.miuix.ui.components.songRowColors(isPlaying)
+    val primaryColor = rowColors.accent
     val subtitle = "${track.artist} - ${track.album}"
-    val titleText = remember(track.title, highlights?.title, primaryColor) {
-        highlightSearchText(track.title, highlights?.title.orEmpty(), primaryColor)
+    val title = if (highlightSearchMatches) track.searchDisplayTitle() else track.title
+    val originalTitleLength = track.title.length
+    val translationColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.72f)
+    val titleText = remember(title, originalTitleLength, highlights?.title, primaryColor, translationColor) {
+        buildAnnotatedString {
+            append(highlightSearchText(title, highlights?.title.orEmpty(), primaryColor))
+            if (title.length > originalTitleLength) {
+                addStyle(SpanStyle(color = translationColor), start = originalTitleLength, end = title.length)
+            }
+        }
     }
     val subtitleText = remember(subtitle, highlights?.subtitle, primaryColor) {
         highlightSearchText(subtitle, highlights?.subtitle.orEmpty(), primaryColor)
@@ -716,7 +728,7 @@ internal fun SharedTrackRow(
         modifier = modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        colors = CardDefaults.defaultColors(color = com.hypermusic.miuix.ui.components.songRowBackground(isPlaying)),
+        colors = CardDefaults.defaultColors(color = rowColors.background),
         pressFeedbackType = PressFeedbackType.Sink,
         showIndication = true,
         onClick = onClick
@@ -742,7 +754,7 @@ internal fun SharedTrackRow(
                     Text(
                         text = durationLabel ?: formatDuration(track.duration),
                         fontSize = 12.sp,
-                        color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                        color = rowColors.detail
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     IconButton(
@@ -753,7 +765,7 @@ internal fun SharedTrackRow(
                             imageVector = MiuixIcons.More,
                             contentDescription = "更多",
                             modifier = Modifier.size(20.dp),
-                            tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                            tint = rowColors.detail
                         )
                     }
                 }
@@ -765,8 +777,8 @@ internal fun SharedTrackRow(
                 modifier = Modifier.weight(1f, fill = false),
                 fontSize = MiuixTheme.textStyles.headline1.fontSize,
                 fontWeight = FontWeight.Medium,
-                color = if (isPlaying) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
-                maxLines = 1,
+                color = rowColors.title,
+                maxLines = if (title != track.title) 2 else 1,
                 overflow = TextOverflow.Ellipsis
             )
             }
@@ -777,11 +789,11 @@ internal fun SharedTrackRow(
                     Text(
                         text = "VIP",
                         fontSize = 10.sp,
-                        color = MiuixTheme.colorScheme.primary,
+                        color = primaryColor,
                         modifier = Modifier
                             .border(
                                 width = 1.dp,
-                                color = MiuixTheme.colorScheme.primary,
+                                color = primaryColor,
                                 shape = RoundedCornerShape(4.dp)
                             )
                             .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -791,14 +803,14 @@ internal fun SharedTrackRow(
                 Text(
                     text = subtitleText,
                     fontSize = MiuixTheme.textStyles.body2.fontSize,
-                    color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                    color = rowColors.summary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
             if (supportingText != null) {
                 Text(text = supportingText, style = MiuixTheme.textStyles.footnote1,
-                    color = if (isPlaying) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f))
+                    color = rowColors.summary)
             }
             com.hypermusic.miuix.ui.components.TrackFileDetails(qualityTag, fileSizeText)
         }

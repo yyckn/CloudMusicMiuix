@@ -73,6 +73,14 @@ object CloudListeningParser {
         }.distinctBy { it.track.id to it.playedAt }.sortedByDescending { it.playedAt }
     }
 
+    internal fun recentSnapshot(root: JsonObject): List<CloudListeningEvent>? {
+        val rows = (root.obj("data") ?: root).array("list") ?: return null
+        val events = recent(root)
+        return events.takeIf { it.isNotEmpty() || rows.isEmpty || rows.all { row ->
+            row.isJsonObject && row.asJsonObject.text("resourceType").let { it.isNotBlank() && !it.equals("SONG", true) }
+        } }
+    }
+
     private fun duration(obj: JsonObject): Long? {
         listOf("totalDurationMs", "listenTimeMs", "listeningTimeMs", "playTimeMs").forEach { key -> obj.number(key)?.takeIf { it >= 0 }?.let { return it } }
         listOf("totalDuration", "listenDuration", "duration", "playDuration", "listenTime", "totalTime", "dayDuration").forEach { key ->
@@ -114,6 +122,13 @@ object CloudListeningParser {
 }
 
 object ListeningHistoryMerger {
+    internal fun timelineForMode(local: List<ListeningRecord>, cloud: List<CloudListeningEvent>, accountId: String,
+        mode: ListeningTimeMode): List<ListeningTimelineItem> = when (mode) {
+        ListeningTimeMode.Combined -> timeline(local, cloud, accountId)
+        ListeningTimeMode.Cloud -> timeline(emptyList(), cloud, accountId)
+        ListeningTimeMode.Device -> timeline(local, emptyList(), accountId)
+    }
+
     /** One-to-one matching keeps genuine repeat plays; cloud events are never uploaded again. */
     fun timeline(local: List<ListeningRecord>, cloud: List<CloudListeningEvent>, accountId: String): List<ListeningTimelineItem> {
         val localRows = local.filter { it.accountId == accountId }.sortedByDescending { it.startedAt }
@@ -129,6 +144,22 @@ object ListeningHistoryMerger {
         }
         return (localRows.map { ListeningTimelineItem("local:${it.id}", it.track, it.startedAt, it.listenedMs, it, it.id in matched) } + cloudOnly).sortedByDescending { it.playedAt }
     }
+
+    /** Collapse adjacent plays within each date of the newest-first timeline for display. */
+    fun dailyRows(timeline: List<ListeningTimelineItem>, zone: ZoneId = ZoneId.systemDefault()): Map<LocalDate, List<ListeningTimelineItem>> =
+        timeline.groupBy { Instant.ofEpochMilli(it.playedAt).atZone(zone).toLocalDate() }.mapValues { (_, entries) ->
+            buildList {
+                entries.forEach { entry ->
+                    val latest = lastOrNull()
+                    if (latest != null && latest.track.source == entry.track.source && latest.track.id == entry.track.id) {
+                        val duration = entry.listenedMs
+                        if (duration != null) set(lastIndex, latest.copy(listenedMs = (latest.listenedMs ?: 0) + duration))
+                    } else {
+                        add(entry)
+                    }
+                }
+            }
+        }
 
     data class Stats(val days: Map<LocalDate, Long>, val totalMs: Long, val estimatedDays: Boolean,
         val songCount: Int, val playCount: Int, val activeDates: Set<LocalDate>, val totalEstimated: Boolean)

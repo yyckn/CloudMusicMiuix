@@ -5,6 +5,18 @@ Copyright 2025-2026 compose-miuix-ui contributors.
 https://github.com/compose-miuix-ui/miuix
 Original sources are licensed under Apache-2.0; see LICENSE.
 
+The Audio, Recording, AnnotationSettings, Photos, SystemPersonalization, Recent
+and Desktop symbols are from Miuix v0.9.5-rc04, copyright 2026 compose-miuix-ui contributors.
+Their Regular outlines are converted to Android vector drawables and retain the
+Apache-2.0 license. See Softglass-Apache-2.0.txt for the license text.
+
+GlassNavigationRail and its drag interaction and indicator are adapted from
+compose-miuix-ui/miuix commit cd5d4b9 (Apache-2.0).
+
+The bottom GlassNavigationBar is adapted from compose-miuix-ui/miuix commit
+d15a2e270566cab3c5348e2439f9404f3a00681a (Apache-2.0), using the project's
+existing Android backdrop and graphics lifecycle implementation.
+
 The soft-glass optical shader, style parameters and color processing are
 adapted from HaoZai000/softglass 0.1.1, commit
 92c131b967515e7c1186f1644fb544521de85caa (Apache-2.0).

@@ -15,5 +15,6 @@ internal fun DownloadEntry.withStorageDefaults(): DownloadEntry = DownloadEntry(
     id = id.orEmpty(), track = track.withStorageDefaults(), qualityIndex = qualityIndex, accountId = accountId,
     state = state.orEmpty().ifBlank { if (path.orEmpty().isNotBlank()) "complete" else "failed" },
     bytes = bytes, total = total, path = path.orEmpty(), quality = quality.orEmpty(), message = message.orEmpty(),
-    allowMobile = allowMobile, waitForWifi = waitForWifi, bitrate = bitrate, format = format.orEmpty(), replaces = replaces.orEmpty()
+    allowMobile = allowMobile, waitForWifi = waitForWifi, bitrate = bitrate, format = format.orEmpty(), replaces = replaces.orEmpty(),
+    originalTrack = originalTrack?.withStorageDefaults(),
 )

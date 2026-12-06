@@ -33,6 +33,34 @@ class CloudListeningHistoryTest {
         assertEquals(2, ListeningHistoryMerger.timeline(emptyList(), cloud, "A").size)
     }
 
+    @Test fun cloudRefreshDistinguishesAnEmptyListFromAnInvalidResponse() {
+        assertEquals(emptyList<CloudListeningEvent>(), CloudListeningParser.recentSnapshot(json("""{"data":{"list":[]}}""")))
+        assertNull(CloudListeningParser.recentSnapshot(json("""{"data":{}}""")))
+        assertNull(CloudListeningParser.recentSnapshot(json("""{"data":{"list":[{"resourceType":"SONG"}]}}""")))
+    }
+
+    @Test fun calculationModesUseOnlyTheSelectedSources() {
+        val local = listOf(local("local"))
+        val cloud = listOf(CloudListeningEvent(song, at))
+        val combined = ListeningHistoryMerger.timelineForMode(local, cloud, "A", ListeningTimeMode.Combined).single()
+        val offline = ListeningHistoryMerger.timelineForMode(local, cloud, "A", ListeningTimeMode.Device).single()
+        val remote = ListeningHistoryMerger.timelineForMode(local, cloud, "A", ListeningTimeMode.Cloud).single()
+
+        assertTrue(combined.cloud)
+        assertFalse(offline.cloud)
+        assertEquals(40_000L, offline.listenedMs)
+        assertNull(remote.local)
+        assertNull(remote.listenedMs)
+    }
+
+    @Test fun retentionDefaultsToOneWeekAndUsesCalendarMonths() {
+        val now = LocalDate.of(2026, 3, 31).atTime(12, 0).atZone(zone)
+        assertEquals(ListeningRetention.Week, ListeningHistoryConfig().retention)
+        assertEquals(now.minusWeeks(1).toInstant().toEpochMilli(), ListeningRetention.Week.cutoff(now))
+        assertEquals(LocalDate.of(2026, 2, 28).atTime(12, 0).atZone(zone).toInstant().toEpochMilli(), ListeningRetention.Month.cutoff(now))
+        assertNull(ListeningRetention.Never.cutoff(now))
+    }
+
     @Test fun localAndCloudOverlapUsesActualLocalDuration() {
         val rows = ListeningHistoryMerger.timeline(listOf(local("one")), listOf(CloudListeningEvent(song, at + 5000)), "A")
         assertEquals(1, rows.size)
@@ -44,6 +72,32 @@ class CloudListeningHistoryTest {
         val rows = ListeningHistoryMerger.timeline(listOf(local("one"), local("two", at + 60_000)), listOf(CloudListeningEvent(song, at + 60_000)), "A")
         assertEquals(2, rows.size)
         assertEquals(1, rows.count { it.cloud })
+    }
+
+    @Test fun dailyRowsSumConsecutivePlaysAndRetainLatestTimeAndSource() {
+        val newest = ListeningTimelineItem("cloud", song, at, null, cloud = true)
+        val firstLocal = local("first", at - 60_000, 40_000)
+        val secondLocal = local("second", at - 120_000, 30_000)
+        val other = ListeningTimelineItem("other", song.copy(id = "netrack_456"), at - 180_000, null, cloud = true)
+        val separate = ListeningTimelineItem("later-in-list", song, at - 240_000, 20_000)
+        val rows = ListeningHistoryMerger.dailyRows(listOf(newest,
+            ListeningTimelineItem(firstLocal.id, song, firstLocal.startedAt, firstLocal.listenedMs, firstLocal),
+            ListeningTimelineItem(secondLocal.id, song, secondLocal.startedAt, secondLocal.listenedMs, secondLocal),
+            other, separate), zone).getValue(date)
+
+        assertEquals(listOf(newest.copy(listenedMs = 70_000), other, separate), rows)
+    }
+
+    @Test fun dailyRowsDoNotMergeAcrossDatesOrPlatformsAndKeepUnknownDuration() {
+        val midnight = date.atStartOfDay(zone).toInstant().toEpochMilli()
+        val newest = ListeningTimelineItem("current", song, midnight + 2_000, null, cloud = true)
+        val same = newest.copy(key = "same", playedAt = midnight + 1_000)
+        val differentPlatform = newest.copy(key = "platform", track = song.copy(source = "qqmusic"), playedAt = midnight)
+        val previousDay = differentPlatform.copy(key = "previous", playedAt = midnight - 1)
+        val rows = ListeningHistoryMerger.dailyRows(listOf(newest, same, differentPlatform, previousDay), zone)
+
+        assertEquals(listOf(newest, differentPlatform), rows.getValue(date))
+        assertEquals(listOf(previousDay), rows.getValue(date.minusDays(1)))
     }
 
     @Test fun accountsAreIsolated() {

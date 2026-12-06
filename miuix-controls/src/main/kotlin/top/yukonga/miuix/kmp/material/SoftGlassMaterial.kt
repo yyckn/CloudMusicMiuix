@@ -15,6 +15,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawOutline
 import androidx.compose.ui.graphics.drawscope.withTransform
+import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.LayoutCoordinates
@@ -42,6 +43,12 @@ val LocalSoftGlassEnabled = compositionLocalOf { false }
 /** Allows full-screen artwork pages to keep toolbar controls without a background layer. */
 val LocalGlassTopBarBackgroundEnabled = compositionLocalOf { true }
 val LocalSoftGlassTabsEnabled = compositionLocalOf { true }
+val LocalScaffoldBackgroundLayer = compositionLocalOf<GraphicsLayer?> { null }
+
+fun DrawScope.drawScaffoldBackground(surface: Color, photo: GraphicsLayer?) {
+    drawRect(surface)
+    if (photo != null) drawLayer(photo)
+}
 internal val LocalGlassDark = compositionLocalOf { false }
 internal val LocalGlassToolbar = compositionLocalOf { false }
 private val LocalGlassScene = compositionLocalOf<GlassScene?> { null }
@@ -157,9 +164,10 @@ internal fun GlassScaffold(content: @Composable (Modifier) -> Unit) {
         }
     } }
     val surface = MiuixTheme.colorScheme.surface
+    val background = LocalScaffoldBackgroundLayer.current
     val backdrop = rememberLayerBackdrop {
         // Scaffold 的底色在正文外；必须一起录制，不能把卡片间隙当成透明黑。
-        drawRect(surface)
+        drawScaffoldBackground(surface, background)
         drawContent()
     }
     SideEffect { scene.layer = backdrop }

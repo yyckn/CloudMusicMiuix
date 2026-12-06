@@ -133,11 +133,11 @@ fun SongSettingsPage(
                     ArrowPreference(
                         title = "人声分离",
                         summary = "本地 AI 分离人声与伴奏，可独立调节人声音量",
-                        startAction = { SettingsItemIcon(R.drawable.ic_md3_equalizer) },
+                        startAction = { SettingsItemIcon(R.drawable.ic_miuix_recording) },
                         onClick = onVocalSeparationClick,
                     )
                     com.hypermusic.miuix.ui.components.LoudnessPreference()
-                    ArrowPreference(title = "音效", startAction = { SettingsItemIcon(R.drawable.ic_md3_equalizer) }, onClick = onSoundEffectsClick)
+                    ArrowPreference(title = "音效", startAction = { SettingsItemIcon(R.drawable.ic_miuix_audio) }, onClick = onSoundEffectsClick)
 
                     ArrowPreference(
                         title = "播放速度",

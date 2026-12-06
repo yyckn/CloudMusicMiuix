@@ -43,6 +43,7 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.unit.IntSize
 import android.graphics.RuntimeShader
+import android.content.Context
 import android.view.RoundedCorner
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -74,7 +75,7 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.material.LocalGlassTopBarBackgroundEnabled
 
 @Composable
-fun OnboardingPage() {
+fun OnboardingPage(onImportBackup: () -> Unit) {
     val context = LocalContext.current
     val density = LocalDensity.current
     val view = LocalView.current
@@ -86,6 +87,12 @@ fun OnboardingPage() {
     }
     val screenCorner = screenCorners.maxOrNull() ?: 0f
     val step = OnboardingSettings.step
+    val platform = PlatformManager.current
+    LaunchedEffect(step, platform) {
+        if (step == 3 && onboardingAccountIsLoggedIn(context, platform)) {
+            OnboardingSettings.goTo(4)
+        }
+    }
     var agreed by rememberSaveable { mutableStateOf(false) }
     var startButtonBounds by remember { mutableStateOf(Rect.Zero) }
     var pageSize by remember { mutableStateOf(IntSize.Zero) }
@@ -185,16 +192,7 @@ fun OnboardingPage() {
         }
         2 -> OnboardingScaffold(onBack = ::back,
             buttonLabel = "继续", onContinue = {
-                val loggedIn = when (PlatformManager.current) {
-                    MusicPlatform.NETEASE -> NeteaseApi.isLoggedIn()
-                    MusicPlatform.QQ -> QqMusicApi.isLoggedIn()
-                    MusicPlatform.BODIAN -> com.hypermusic.miuix.data.api.BodianAuth(context, com.hypermusic.miuix.data.api.BodianClient(context)).currentAccount() != null
-                    MusicPlatform.KUGOU -> com.hypermusic.miuix.data.api.KugouAuth(context, com.hypermusic.miuix.data.api.KugouClient(context)).account() != null
-                    MusicPlatform.QISHUI -> runCatching {
-                        com.hypermusic.miuix.data.api.QishuiAuth(context, com.hypermusic.miuix.data.api.QishuiClient(context)).account() != null
-                    }.getOrDefault(false)
-                }
-                OnboardingSettings.goTo(if (loggedIn) 4 else 3)
+                OnboardingSettings.goTo(if (onboardingAccountIsLoggedIn(context, PlatformManager.current)) 4 else 3)
             }) { padding ->
             Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 12.dp),
                 horizontalAlignment = Alignment.CenterHorizontally) {
@@ -220,19 +218,33 @@ fun OnboardingPage() {
                 }
             }
         }
-        3 -> when (val platform = PlatformManager.current) {
-            MusicPlatform.QQ -> QqLoginPage(onBack = ::back, onSuccess = { OnboardingSettings.goTo(4) })
+        3 -> when (platform) {
+            MusicPlatform.QQ -> QqLoginPage(
+                onBack = ::back, onSuccess = { OnboardingSettings.goTo(4) }, onImportBackup = onImportBackup,
+            )
             MusicPlatform.NETEASE -> QrLoginPage(onBackClick = ::back, onLoginSuccess = {
                     NeteaseApi.saveCurrentAccount()
                     OnboardingSettings.goTo(4)
-                }, context = context)
+                }, context = context, onImportBackup = onImportBackup)
             MusicPlatform.BODIAN, MusicPlatform.KUGOU, MusicPlatform.QISHUI ->
-                AdditionalPlatformLoginPage(platform, onBack = ::back, onSuccess = { OnboardingSettings.goTo(4) })
+                AdditionalPlatformLoginPage(
+                    platform, onBack = ::back, onSuccess = { OnboardingSettings.goTo(4) }, onImportBackup = onImportBackup,
+                )
         }
         else -> OnboardingWelcome(completed = true, onClick = { OnboardingSettings.finish() }, onBack = ::back)
     }
     }
     }
+}
+
+private fun onboardingAccountIsLoggedIn(context: Context, platform: MusicPlatform): Boolean = when (platform) {
+    MusicPlatform.NETEASE -> NeteaseApi.isLoggedIn()
+    MusicPlatform.QQ -> QqMusicApi.isLoggedIn()
+    MusicPlatform.BODIAN -> com.hypermusic.miuix.data.api.BodianAuth(context, com.hypermusic.miuix.data.api.BodianClient(context)).currentAccount() != null
+    MusicPlatform.KUGOU -> com.hypermusic.miuix.data.api.KugouAuth(context, com.hypermusic.miuix.data.api.KugouClient(context)).account() != null
+    MusicPlatform.QISHUI -> runCatching {
+        com.hypermusic.miuix.data.api.QishuiAuth(context, com.hypermusic.miuix.data.api.QishuiClient(context)).account() != null
+    }.getOrDefault(false)
 }
 
 @Composable

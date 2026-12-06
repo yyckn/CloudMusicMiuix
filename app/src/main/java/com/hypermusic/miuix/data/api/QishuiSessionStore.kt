@@ -13,6 +13,7 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** 汽水会话使用 Android Keystore 加密；绝不把密钥或 token 写入日志。 */
 internal class QishuiSessionStore(context: Context) {
+    @androidx.annotation.Keep
     data class Session(val deviceId: String, val userId: String, val nickname: String, val avatar: String,
         val privateKey: String, val ticket: String, val certificate: String, val timestampSignature: String,
         val accessCode: String, val openId: String, val expiresAt: Long)

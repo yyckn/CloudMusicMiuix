@@ -11,7 +11,7 @@ import java.util.UUID
 import java.util.concurrent.atomic.AtomicInteger
 
 class ListeningHistoryDeviceTest {
-    @Test fun cloudRecordsPersistAndDeduplicatePerAccount() = runBlocking {
+    @Test fun cloudRefreshReplacesPreviousSnapshotPerAccount() = runBlocking {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         assumeTrue(context.packageName.endsWith(".glasstest"))
         ListeningHistory.init(context)
@@ -21,12 +21,18 @@ class ListeningHistoryDeviceTest {
         val song = Track("netrack_123", "测试歌曲", "测试歌手", "", "测试专辑", "", sourceUrl = "", imgUrl = "", duration = 180_000)
         val first = CloudListeningEvent(song, System.currentTimeMillis())
         try {
-            ListeningHistory.saveCloud(accountA, listOf(first, first))
+            ListeningHistory.saveCloud(accountA, listOf(first, first, first.copy(playedAt = first.playedAt - 1)))
+            assertEquals(2, ListeningHistory.cloudRecords(accountA).size)
+            val staleRequest = ListeningHistory.nextCloudRequest()
             ListeningHistory.saveCloud(accountA, listOf(first.copy(track = song.copy(title = "更新后的歌名"))))
             ListeningHistory.saveCloud(accountB, listOf(first))
             assertEquals(1, ListeningHistory.cloudRecords(accountA).size)
             assertEquals("更新后的歌名", ListeningHistory.cloudRecords(accountA).single().track.title)
             assertEquals("测试歌曲", ListeningHistory.cloudRecords(accountB).single().track.title)
+            ListeningHistory.saveCloud(accountA, emptyList())
+            ListeningHistory.saveCloud(accountA, listOf(first), staleRequest)
+            assertTrue(ListeningHistory.cloudRecords(accountA).isEmpty())
+            assertEquals(1, ListeningHistory.cloudRecords(accountB).size)
             assertFalse(ListeningHistory.records().any { it.accountId.startsWith(prefix) })
             // Cloud history is separate from the upload queue and from disposable page caches.
             assertTrue(context.getDatabasePath("listening_history.db").exists())
@@ -76,6 +82,45 @@ class ListeningHistoryDeviceTest {
         } finally {
             ListeningHistory.deleteForTest(listOf(id))
             ListeningHistory.reportTransport = oldTransport
+        }
+    }
+
+    @Test fun localRetentionAndClearDoNotRemoveCloudRecords() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        assumeTrue(context.packageName.endsWith(".glasstest"))
+        ListeningHistory.init(context)
+        val previous = ListeningHistorySettings.state.value
+        val account = "retention-test-${UUID.randomUUID()}"
+        val song = Track("test-$account", "测试歌曲", "测试歌手", "", "测试专辑", "", sourceUrl = "", imgUrl = "")
+        val now = System.currentTimeMillis()
+        val fresh = ListeningRecord(UUID.randomUUID().toString(), song, account, now, 40_000, 180_000,
+            eligible = true, finished = true, uploaded = false, error = null)
+        val expired = fresh.copy(id = UUID.randomUUID().toString(), startedAt = now - 3 * 86_400_000L)
+        val cloud = CloudListeningEvent(song, now)
+        try {
+            ListeningHistorySettings.update { it.copy(recording = true, upload = false, retention = ListeningRetention.Never) }
+            ListeningHistory.save(expired)
+            ListeningHistory.save(fresh)
+            ListeningHistory.saveCloud(account, listOf(cloud))
+            assertEquals(2, ListeningHistory.records(account).size)
+            assertFalse(ListeningHistory.records(account).first().eligible)
+
+            ListeningHistorySettings.update { it.copy(retention = ListeningRetention.OneDay) }
+            ListeningHistory.awaitWrites()
+            assertEquals(listOf(fresh.id), ListeningHistory.records(account).map { it.id })
+
+            ListeningHistorySettings.update { it.copy(recording = false) }
+            ListeningHistory.save(expired)
+            ListeningHistory.awaitWrites()
+            assertEquals(listOf(fresh.id), ListeningHistory.records(account).map { it.id })
+
+            ListeningHistory.clearLocal()
+            assertTrue(ListeningHistory.records(account).isEmpty())
+            assertEquals(listOf(cloud), ListeningHistory.cloudRecords(account))
+        } finally {
+            ListeningHistory.saveCloud(account, emptyList())
+            ListeningHistory.deleteForTest(listOf(fresh.id, expired.id))
+            ListeningHistorySettings.update { previous }
         }
     }
 }

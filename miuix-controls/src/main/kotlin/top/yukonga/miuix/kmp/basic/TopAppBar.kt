@@ -37,6 +37,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.Stable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -82,6 +83,9 @@ import top.yukonga.miuix.kmp.basic.TopAppBarState.Companion.Saver
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import kotlin.math.abs
 
+/** Opacity of the collapsed title when another control occupies the top bar's centre. */
+val LocalSmallTopAppBarTitleAlpha = compositionLocalOf<() -> Float> { { 1f } }
+
 /**
  * A [TopAppBar] with Miuix style that can collapse and expand based on the
  * scroll position of the content below it.
@@ -105,6 +109,7 @@ import kotlin.math.abs
  * @param titlePadding The horizontal padding of the [TopAppBar]'s title & large title.
  * @param navigationIconPadding The start padding of the navigation icon.
  * @param actionIconPadding The end padding of the action icons.
+ * @param contentStartPadding Space before the bar contents, with the background drawn behind it.
  * @param bottomContent The [Composable] content displayed below the title bar area.
  */
 @Composable
@@ -124,6 +129,7 @@ fun TopAppBar(
     titlePadding: Dp = TopAppBarDefaults.TitlePadding,
     navigationIconPadding: Dp = TopAppBarDefaults.NavigationIconPadding,
     actionIconPadding: Dp = TopAppBarDefaults.ActionIconPadding,
+    contentStartPadding: Dp = 0.dp,
     bottomContent: @Composable () -> Unit = {},
 ) {
     val actionsRow =
@@ -152,6 +158,7 @@ fun TopAppBar(
         scrollBehavior = scrollBehavior,
         modifier = modifier,
         defaultWindowInsetsPadding = defaultWindowInsetsPadding,
+        contentStartPadding = contentStartPadding,
         bottomContent = bottomContent,
     )
 }
@@ -741,9 +748,11 @@ private fun TopAppBarLayout(
     largeTitleBlurRadius: Dp = 0.dp,
     defaultWindowInsetsPadding: Boolean = true,
     titleAlpha: () -> Float = { 1f },
+    contentStartPadding: Dp = 0.dp,
     bottomContent: @Composable () -> Unit = {},
 ) {
     val titleClip = remember { TopAppBarTitleClip() }
+    val smallTitleVisibility = LocalSmallTopAppBarTitleAlpha.current
     // Producer lambdas — reads stay in layout/draw phases so scroll never recomposes this subtree.
     val scrolledOffset = remember(scrollBehavior) {
         { scrollBehavior?.state?.heightOffset ?: 0f }
@@ -835,7 +844,7 @@ private fun TopAppBarLayout(
                     .clipTopAppBarTitle(titleClip) { titleClip.titleOrigin }
                     .padding(horizontal = titlePadding)
                     .graphicsLayer {
-                        alpha = smallTitleAlpha.value * titleAlpha()
+                        alpha = smallTitleAlpha.value * titleAlpha() * smallTitleVisibility()
                         translationY = smallTitleTranslationY.value
                     },
             ) {
@@ -924,6 +933,7 @@ private fun TopAppBarLayout(
         },
         modifier = modifier
             .glassTopBar(color)
+            .padding(start = contentStartPadding)
             .then(
                 if (defaultWindowInsetsPadding) {
                     Modifier

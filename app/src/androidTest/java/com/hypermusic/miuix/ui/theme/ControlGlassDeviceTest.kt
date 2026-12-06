@@ -1,5 +1,6 @@
 package com.hypermusic.miuix.ui.theme
 
+import android.content.Context
 import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -20,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -34,6 +36,50 @@ import top.yukonga.miuix.kmp.window.*
 /** 隔离安装后运行：验证真实 GPU 着色器、跨窗口/Overlay 弹层和深浅色，不改动正式版数据。 */
 @RunWith(AndroidJUnit4::class)
 class ControlGlassDeviceTest {
+    @Test fun navigationStyleFollowsTheSavedControlStyle() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        assumeTrue("Run using the isolated .glasstest applicationId", context.packageName.endsWith(".glasstest"))
+        val prefs = context.getSharedPreferences("theme_settings", Context.MODE_PRIVATE)
+        val previousStyle = prefs.all["control_style"] as? Int
+        val previousFloatingBar = prefs.all["use_floating_bar"] as? Boolean
+        val previousNavigationStyle = prefs.all["navigation_bar_style"] as? Int
+        instrumentation.runOnMainSync {
+            try {
+                assertTrue(prefs.edit().putInt("control_style", 0).putBoolean("use_floating_bar", false)
+                    .remove("navigation_bar_style").commit())
+                ThemeSettings.init(context)
+                assertTrue(ThemeSettings.useSoftGlass)
+                assertTrue(ThemeSettings.useSoftGlassBottomBar)
+
+                ThemeSettings.updateNavigationBarStyle(1)
+                assertTrue(ThemeSettings.useSoftGlass)
+                assertFalse(ThemeSettings.useSoftGlassBottomBar)
+                ThemeSettings.init(context)
+                assertEquals(1, ThemeSettings.navigationBarStyleIndex)
+
+                ThemeSettings.updateControlStyle(1)
+                assertFalse(ThemeSettings.useSoftGlass)
+                assertTrue(prefs.edit().putBoolean("use_floating_bar", true).commit())
+                ThemeSettings.init(context)
+                assertFalse(ThemeSettings.useSoftGlass)
+
+                ThemeSettings.updateControlStyle(0)
+                assertTrue(ThemeSettings.useSoftGlass)
+                assertFalse(ThemeSettings.useSoftGlassBottomBar)
+                ThemeSettings.updateNavigationBarStyle(0)
+                assertTrue(ThemeSettings.useSoftGlassBottomBar)
+            } finally {
+                val editor = prefs.edit()
+                if (previousStyle == null) editor.remove("control_style") else editor.putInt("control_style", previousStyle)
+                if (previousFloatingBar == null) editor.remove("use_floating_bar") else editor.putBoolean("use_floating_bar", previousFloatingBar)
+                if (previousNavigationStyle == null) editor.remove("navigation_bar_style") else editor.putInt("navigation_bar_style", previousNavigationStyle)
+                editor.commit()
+                ThemeSettings.init(context)
+            }
+        }
+    }
+
     @Test fun popupMaterialsRenderInBothStylesAndThemes() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext

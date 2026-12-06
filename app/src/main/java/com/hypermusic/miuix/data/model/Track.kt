@@ -28,7 +28,11 @@ data class Track(
     @SerializedName("kugouHash") private val legacyKugouHash: String? = null,
     @SerializedName("kugouAlbumAudioId") private val legacyKugouAlbumAudioId: String? = null,
     @Transient internal val qqSearchHighlights: QqSearchHighlights? = null,
+    internal val translatedTitle: String? = null,
 ) {
+    internal fun searchDisplayTitle(): String = translatedTitle?.takeIf { it.isNotBlank() && !it.equals(title, ignoreCase = true) }
+        ?.let { "$title（$it）" } ?: title
+
     val platform: TrackPlatformData
         get() = platformData ?: TrackPlatformData(
             isCloudDisk = legacyIsCloudDisk == true,

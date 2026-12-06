@@ -6,8 +6,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -15,8 +15,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.hypermusic.miuix.ui.components.AsyncImage
 import com.hypermusic.miuix.data.api.*
-import com.hypermusic.miuix.ui.components.BlurredBar
-import com.hypermusic.miuix.ui.components.SearchPlatformActions
+import com.hypermusic.miuix.ui.components.LocalMusicCard
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
 import com.hypermusic.miuix.ui.components.sharedCover
@@ -56,7 +56,8 @@ internal fun AdditionalPlatformPage(platform: MusicPlatform, tab: Int, onLogin: 
     val backdrop = rememberPageBlurBackdrop()
     val behavior = MiuixScrollBehavior()
     val refresh = rememberPullToRefreshState()
-    val recommendListState = rememberLazyListState()
+    var category by rememberSaveable { mutableStateOf(CollectionCategory.All) }
+    val listState = rememberCollectionListState(category, allState = cache.listState)
     var revision by remember(platform) { mutableIntStateOf(0) }
     var handledRevision by remember(platform) { mutableIntStateOf(0) }
     var loading by cache::loading
@@ -173,24 +174,32 @@ internal fun AdditionalPlatformPage(platform: MusicPlatform, tab: Int, onLogin: 
         catch (e: Exception) { cache.loaded = false; error = e.message ?: "收藏加载失败" }
         finally { loading = false }
     }
-    Scaffold(topBar = { BlurredBar(backdrop = backdrop) {
-        TopAppBar(title = if (tab == 0) "推荐" else "我的收藏", largeTitle = if (tab == 0) "推荐" else "我的收藏",
-            actions = { SearchPlatformActions(onSearch, showSearchAction) }, scrollBehavior = behavior, defaultWindowInsetsPadding = false)
-    } }) { padding ->
+    Scaffold(topBar = {
+        CollectionTopBar(category, { category = it }, behavior, backdrop, onSearch, showSearchAction)
+    }) { padding ->
         PullToRefresh(isRefreshing = loading, onRefresh = { revision++ }, pullToRefreshState = refresh,
             contentPadding = PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding())),
             topAppBarScrollBehavior = behavior, refreshTexts = listOf("继续下拉以刷新", "松手后刷新", "正在刷新...", "刷新成功"),
             modifier = Modifier.padding(top = pageViewportTopInset(padding.calculateTopPadding())).pageLayerBackdrop(backdrop)) {
-            LazyColumn(state = if (tab == 1) cache.listState else recommendListState, modifier = Modifier.fillMaxSize().overScrollVertical().nestedScroll(behavior.nestedScrollConnection),
-                contentPadding = PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding()) + if (tab == 1) 12.dp else 0.dp, bottom = FeedBottomPads.More), overscrollEffect = null) {
-                if (tab == 1) {
-                    item { com.hypermusic.miuix.ui.components.LocalMusicCard(onLocalMusicClick) }
-                    if (!loggedIn && !loading && error == null) item { Card(Modifier.padding(12.dp)) { BasicComponent(title = "点击登录", summary = "登录后查看收藏", onClick = onLogin) } }
-                    error?.let { message -> item { Text(message, modifier = Modifier.padding(16.dp)) } }
-                    val sections = listOf("个人收藏" to collections.filter { it.personal },
-                        "歌单" to collections.filter { !it.personal && !it.album }, "专辑" to collections.filter { it.album })
-                    sections.forEach { (title, rows) ->
-                    if (rows.isNotEmpty()) item { SmallTitle(title) }
+            LazyColumn(state = listState, modifier = Modifier.fillMaxSize()
+                .padding(start = LocalWideNavigationStartInset.current)
+                .overScrollVertical().nestedScroll(behavior.nestedScrollConnection),
+                contentPadding = PaddingValues(top = pageScrollTopInset(padding.calculateTopPadding()) + 12.dp, bottom = FeedBottomPads.More), overscrollEffect = null) {
+                if (!loggedIn && !loading && error == null) item { Card(Modifier.padding(12.dp)) { BasicComponent(title = "点击登录", summary = "登录后查看收藏", onClick = onLogin) } }
+                error?.let { message -> item { Text(message, modifier = Modifier.padding(16.dp)) } }
+                val sections = listOf(
+                    CollectionCategory.Personal to collections.filter { it.personal },
+                    CollectionCategory.Playlists to collections.filter { !it.personal && !it.album },
+                    CollectionCategory.Albums to collections.filter { it.album },
+                )
+                sections.forEach { (section, rows) ->
+                    if (!category.includes(section)) return@forEach
+                    if (section == CollectionCategory.Personal) {
+                        if (category == CollectionCategory.All) item { SmallTitle("个人收藏") }
+                    } else if (category == CollectionCategory.All && rows.isNotEmpty()) item { SmallTitle(section.title) }
+                    else if (category == section && rows.isEmpty() && loggedIn && !loading && error == null) {
+                        item { CollectionMessage(if (section == CollectionCategory.Albums) "暂无收藏的专辑" else "暂无歌单") }
+                    }
                     items(rows) { item ->
                         Card(Modifier.fillMaxWidth().padding(horizontal = 12.dp).padding(bottom = 12.dp), pressFeedbackType = PressFeedbackType.Sink, onClick = {
                             if (item.album) item.id.substringAfterLast(':').toLongOrNull()?.let { onAlbum(it, item.cover) }
@@ -210,7 +219,7 @@ internal fun AdditionalPlatformPage(platform: MusicPlatform, tab: Int, onLogin: 
                                 })
                         }
                     }
-                    }
+                    if (section == CollectionCategory.Personal) item { LocalMusicCard(onLocalMusicClick) }
                 }
             }
         }

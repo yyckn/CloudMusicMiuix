@@ -471,7 +471,7 @@ fun AlbumPage(
                 // 歌手区域
                 item { TrackPlayNextSection(selectedTrack) { showMoreSheet = false; onPlayNext(it) } }
 
-                item { SmallTitle("歌手") }
+                item { SmallTitle("歌曲信息") }
                 item {
                     Card(
                         modifier = Modifier

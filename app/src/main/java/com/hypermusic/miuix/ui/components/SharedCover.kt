@@ -35,6 +35,7 @@ val LocalCoverVisibilityScope = staticCompositionLocalOf<AnimatedVisibilityScope
 internal val LocalCoverCorners = staticCompositionLocalOf<CoverCorners?> { null }
 internal val LocalMiniPlayerCoverVisible = compositionLocalOf<Boolean?> { null }
 internal const val PlayerSheetAnimationMillis = 300
+internal const val PlayerSheetOpenAnimationMillis = 550
 
 internal class CoverCorners {
     class Entry(val isVisible: () -> Boolean, val corner: CornerSize)
@@ -54,10 +55,11 @@ internal fun Modifier.sharedPlayerCover(
     corner: CornerSize,
     visible: Boolean? = null,
     artwork: PlayerDragArtwork? = null,
+    motion: Modifier = Modifier,
 ): Modifier {
     val drag = LocalPlayerCoverDrag.current
     val isMini = visible != null
-    if (drag == null || key == null) return sharedCover(key, corner, visible, isPlayerCover = true)
+    if (drag == null || key == null) return then(motion).sharedCover(key, corner, visible, isPlayerCover = true)
 
     val currentArtwork = rememberUpdatedState(artwork)
     val endpoint = remember(key, corner) { PlayerCoverDragState.Endpoint(key, corner) { currentArtwork.value } }
@@ -73,6 +75,7 @@ internal fun Modifier.sharedPlayerCover(
         endpoint.coordinates = it
         drag.locateOpeningCover()
     }
+        .then(motion)
         .sharedCover(key.takeUnless { dragging || drag.isOpening || drag.openingRolledBack }, corner, visible, isPlayerCover = true)
         .graphicsLayer { alpha = if (drag.session?.key == key) 0f else 1f }
 }
@@ -119,7 +122,10 @@ private fun Modifier.sharedCover(
             } else {
                 CoverCornerMotion(initial, target, corner, otherCorner)
             }
-            if (isPlayerCover) tween(PlayerSheetAnimationMillis)
+            if (isPlayerCover) {
+                val opening = if (visible != null) !entering else entering
+                tween(if (opening) PlayerSheetOpenAnimationMillis else PlayerSheetAnimationMillis)
+            }
             else SharedTransitionDefaults.BoundsTransform.createAnimationSpec(initial, target)
         }
         val sharedModifier = if (visible != null) {

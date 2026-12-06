@@ -3,8 +3,10 @@ import com.hypermusic.miuix.ui.components.PageBackButton
 import com.hypermusic.miuix.ui.components.pageViewportTopInset
 import com.hypermusic.miuix.ui.components.pageScrollTopInset
 
-import android.content.Intent
-import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import com.hypermusic.miuix.ui.navigation.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
@@ -43,6 +45,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -68,6 +71,10 @@ import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.hypermusic.miuix.ui.FeedBottomPads
 import com.hypermusic.miuix.ui.theme.ThemeSettings
+import com.hypermusic.miuix.ui.theme.BackgroundPhoto
+import com.hypermusic.miuix.ui.theme.DefaultBackgroundTransparency
+import com.hypermusic.miuix.ui.theme.LocalBackgroundPhotoSelected
+import com.hypermusic.miuix.ui.theme.backgroundPhotoPreview
 import com.hypermusic.miuix.ui.theme.accentMenuIndex
 import com.hypermusic.miuix.ui.theme.accentSavedIndex
 import com.hypermusic.miuix.R
@@ -76,16 +83,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.MenuOpen
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.automirrored.rounded.AlignHorizontalLeft
-import androidx.compose.material.icons.rounded.CallToAction
 import androidx.compose.material.icons.rounded.Colorize
 import androidx.compose.material.icons.rounded.DesignServices
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Wallpaper
 import androidx.compose.material.icons.rounded.WaterDrop
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.vectorResource
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import kotlin.math.roundToInt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.launch
 import top.yukonga.miuix.kmp.basic.ButtonDefaults
 import top.yukonga.miuix.kmp.basic.SliderDefaults
 import top.yukonga.miuix.kmp.basic.TextButton
@@ -110,6 +119,7 @@ private fun ThemePreview(previewWidth: Dp, previewHeight: Dp) {
                 .background(Color(0xFF27272A)).padding(3.dp)
                 .clip(RoundedCornerShape(25.dp))
                 .background(MiuixTheme.colorScheme.surface)
+                .backgroundPhotoPreview()
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, top = 8.dp),
@@ -151,7 +161,7 @@ private fun ThemePreview(previewWidth: Dp, previewHeight: Dp) {
                     .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val icons = listOf(MiuixIcons.Home, MiuixIcons.ListView, MiuixIcons.Settings)
+                val icons = listOf(ImageVector.vectorResource(R.drawable.ic_miuix_desktop), MiuixIcons.ListView, MiuixIcons.Settings)
                 listOf("推荐", "收藏", "设置").forEachIndexed { index, label ->
                     val color = if (index == 1) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface
                     Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally,
@@ -172,6 +182,25 @@ fun ThemeSettingsPage(
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var importingPhoto by remember { mutableStateOf(false) }
+    val photoPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri ->
+        if (uri != null) {
+            importingPhoto = true
+            scope.launch {
+                try {
+                    BackgroundPhoto.import(context.applicationContext, uri)
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    Toast.makeText(context, "无法读取这张图片，请重新选取", Toast.LENGTH_SHORT).show()
+                } finally {
+                    ThemeSettings.reloadBackgroundPhoto()
+                    importingPhoto = false
+                }
+            }
+        }
+    }
     val windowSize = LocalWindowInfo.current.containerSize
     val windowAspectRatio = windowSize.width.coerceAtLeast(1).toFloat() / windowSize.height.coerceAtLeast(1)
     var showScaleDialog by remember { mutableStateOf(false) }
@@ -235,6 +264,7 @@ fun ThemeSettingsPage(
                     contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.None),
                     overscrollEffect = null
                 ) {
+                    item { SmallTitle("颜色") }
                     if (!wideLayout) item { ThemePreview(previewWidth, previewHeight) }
             item {
                 Card(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
@@ -255,36 +285,36 @@ fun ThemeSettingsPage(
                     WindowDropdownPreference(
                         title = "控件样式",
                         startAction = { ThemeSettingIcon(Icons.Rounded.WaterDrop) },
-                        items = listOf("柔光玻璃", "高斯模糊"),
+                        items = listOf("柔光玻璃（OS4）", "高斯模糊（OS3）"),
                         selectedIndex = ThemeSettings.controlStyleIndex,
                         onSelectedIndexChange = { ThemeSettings.updateControlStyle(it) }
                     )
                 }
             }
-            item { SmallTitle("底栏") }
+            item { SmallTitle("导航栏") }
             item {
                 Card(
                     modifier = Modifier
                         .padding(horizontal = 12.dp)
                         .padding(bottom = 12.dp)
                 ) {
-                    WindowDropdownPreference(
-                        title = "底栏样式",
-                        startAction = { ThemeSettingIcon(Icons.Rounded.CallToAction) },
-                        items = listOf("悬浮底栏（液态玻璃）", "正常底栏（高斯模糊）"),
-                        selectedIndex = if (ThemeSettings.useFloatingBar) 0 else 1,
-                        onSelectedIndexChange = { ThemeSettings.updateUseFloatingBar(it == 0) }
-                    )
-                    if (ThemeSettings.useFloatingBar) {
+                    if (ThemeSettings.useSoftGlass) {
                         WindowDropdownPreference(
-                            title = "底栏对齐方向",
+                            title = "导航栏样式",
+                            startAction = { ThemeSettingIcon(Icons.Rounded.WaterDrop) },
+                            items = listOf("柔光玻璃", "液态玻璃"),
+                            selectedIndex = ThemeSettings.navigationBarStyleIndex,
+                            onSelectedIndexChange = ThemeSettings::updateNavigationBarStyle,
+                        )
+                        WindowDropdownPreference(
+                            title = "导航栏对齐方向",
                             startAction = { ThemeSettingIcon(Icons.AutoMirrored.Rounded.AlignHorizontalLeft) },
                             items = floatingBarAlignOptions,
                             selectedIndex = ThemeSettings.floatingBarAlignmentIndex,
                             onSelectedIndexChange = { ThemeSettings.updateFloatingBarAlignment(it) }
                         )
                         BasicComponent(
-                            title = "自动折叠底栏上方的播放器",
+                            title = "导航栏上方的播放器自动折叠",
                             summary = "此选项仅在手机布局生效",
                             startAction = {
                                 SettingsItemIcon(R.drawable.ic_md3_bottom_panel_close)
@@ -298,16 +328,18 @@ fun ThemeSettingsPage(
                             },
                             onClick = { ThemeSettings.updateAutoCollapseFloatingPlayer(!ThemeSettings.autoCollapseFloatingPlayer) }
                         )
-                        WindowDropdownPreference(
-                            title = "液态玻璃效果",
-                            startAction = { ThemeSettingIcon(Icons.Rounded.WaterDrop) },
-                            items = liquidGlassEffectOptions,
-                            selectedIndex = ThemeSettings.liquidGlassEffectIndex,
-                            onSelectedIndexChange = { ThemeSettings.updateLiquidGlassEffectIndex(it) }
-                        )
+                        if (!ThemeSettings.useSoftGlassBottomBar) {
+                            WindowDropdownPreference(
+                                title = "导航栏液态玻璃效果",
+                                startAction = { ThemeSettingIcon(Icons.Rounded.WaterDrop) },
+                                items = liquidGlassEffectOptions,
+                                selectedIndex = ThemeSettings.liquidGlassEffectIndex,
+                                onSelectedIndexChange = { ThemeSettings.updateLiquidGlassEffectIndex(it) }
+                            )
+                        }
                     } else {
                         BasicComponent(
-                            title = "高斯模糊效果",
+                            title = "导航栏高斯模糊效果",
                             startAction = { ThemeSettingIcon(Icons.Rounded.WaterDrop) },
                             endActions = {
                                 Switch(
@@ -318,6 +350,12 @@ fun ThemeSettingsPage(
                             onClick = { ThemeSettings.updateGaussianBlur(!ThemeSettings.gaussianBlurEnabled) }
                         )
                     }
+                }
+            }
+            item { SmallTitle("背景") }
+            item {
+                BackgroundPhotoPreferences(importingPhoto) {
+                    photoPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
                 }
             }
             item { SmallTitle("其他") }
@@ -374,4 +412,74 @@ fun ThemeSettingsPage(
             }
         }
     }
+}
+
+@Composable
+private fun BackgroundPhotoPreferences(importing: Boolean, onPickPhoto: () -> Unit) {
+    val selected = LocalBackgroundPhotoSelected.current
+    Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+        BasicComponent(
+            title = "背景图片",
+            startAction = { ThemeSettingIcon(Icons.Rounded.Wallpaper) },
+            endActions = {
+                Switch(checked = ThemeSettings.backgroundPhotoEnabled, onCheckedChange = ThemeSettings::updateBackgroundPhotoEnabled)
+            },
+            onClick = { ThemeSettings.updateBackgroundPhotoEnabled(!ThemeSettings.backgroundPhotoEnabled) },
+        )
+        if (ThemeSettings.backgroundPhotoEnabled) {
+            ArrowPreference(
+                title = if (selected) "重新选取图片" else "选取图片",
+                enabled = !importing,
+                onClick = onPickPhoto,
+            )
+            if (selected) {
+                val transparency = ThemeSettings.backgroundTransparency
+                BasicComponent(
+                    title = "透明度",
+                    endActions = { Text("$transparency%", color = MiuixTheme.colorScheme.onSurfaceVariantActions) },
+                    bottomAction = {
+                        Column {
+                            BackgroundAdjustmentSlider(
+                                value = transparency,
+                                maximum = 95,
+                                defaultPoint = DefaultBackgroundTransparency,
+                                onValueChange = ThemeSettings::updateBackgroundTransparency,
+                            )
+                            if (transparency < 50) {
+                                Text("透明度过低可能会导致文字无法看清", color = MiuixTheme.colorScheme.error,
+                                    style = MiuixTheme.textStyles.body2)
+                            }
+                        }
+                    },
+                )
+                val blur = ThemeSettings.backgroundBlur
+                BasicComponent(
+                    title = "模糊程度",
+                    endActions = { Text("${blur} dp", color = MiuixTheme.colorScheme.onSurfaceVariantActions) },
+                    bottomAction = {
+                        BackgroundAdjustmentSlider(blur, 100, onValueChange = ThemeSettings::updateBackgroundBlur)
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun BackgroundAdjustmentSlider(
+    value: Int,
+    maximum: Int,
+    defaultPoint: Int? = null,
+    onValueChange: (Int) -> Unit,
+) {
+    Slider(
+        value = value.toFloat(),
+        onValueChange = { onValueChange((it / 5).roundToInt() * 5) },
+        valueRange = 0f..maximum.toFloat(),
+        steps = maximum / 5 - 1,
+        showKeyPoints = defaultPoint != null,
+        keyPoints = defaultPoint?.let { listOf(it.toFloat()) },
+        hapticEffect = SliderDefaults.SliderHapticEffect.Step,
+        modifier = Modifier.padding(vertical = 4.dp),
+    )
 }

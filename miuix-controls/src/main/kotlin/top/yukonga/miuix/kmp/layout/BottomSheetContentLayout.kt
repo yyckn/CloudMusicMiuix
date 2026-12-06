@@ -84,6 +84,7 @@ import top.yukonga.miuix.kmp.anim.folmeSpring
 import top.yukonga.miuix.kmp.basic.Text
 import top.yukonga.miuix.kmp.overlay.OverlayBottomSheet
 import top.yukonga.miuix.kmp.squircle.squircleSurface
+import top.yukonga.miuix.kmp.theme.LocalColors
 import top.yukonga.miuix.kmp.theme.LocalDismissState
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.window.WindowBottomSheet
@@ -311,7 +312,17 @@ internal fun BottomSheetContentLayout(
                 },
                 content = {
                     CompositionLocalProvider(LocalDismissState provides requestDismiss) {
-                        content()
+                        val colors = MiuixTheme.colorScheme
+                        if (colors.surfaceContainer == backgroundColor) {
+                            // The fixed palettes use the same base color for the sheet and cards.
+                            val cardColor = colors.secondaryVariant
+                            val sheetColors by remember(colors, cardColor) {
+                                derivedStateOf { colors.copy(surfaceContainer = cardColor) }
+                            }
+                            CompositionLocalProvider(LocalColors provides sheetColors, content = content)
+                        } else {
+                            content()
+                        }
                     }
                 },
             )

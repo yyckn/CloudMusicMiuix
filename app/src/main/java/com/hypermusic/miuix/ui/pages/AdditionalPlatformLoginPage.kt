@@ -17,12 +17,16 @@ import com.hypermusic.miuix.ui.scan.CredentialImportController
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import top.yukonga.miuix.kmp.basic.Text
-import top.yukonga.miuix.kmp.basic.Button
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 
 /** 新平台共用原登录页的标题栏和二维码布局。 */
 @Composable
-internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> Unit, onSuccess: () -> Unit) {
+internal fun AdditionalPlatformLoginPage(
+    platform: MusicPlatform,
+    onBack: () -> Unit,
+    onSuccess: () -> Unit,
+    onImportBackup: (() -> Unit)? = null,
+) {
     require(platform in setOf(MusicPlatform.BODIAN, MusicPlatform.KUGOU, MusicPlatform.QISHUI))
     val context = LocalContext.current
     val bodian = remember { val client = BodianClient(context); BodianAuth(context, client) }
@@ -94,14 +98,17 @@ internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> 
     LoginPageFrame(onBackClick = onBack, onRefreshClick = { revision++ }) {
         val configuration = LocalConfiguration.current
         if (configuration.screenWidthDp > configuration.screenHeightDp) {
+            val statusScroll = if (onImportBackup != null) {
+                Modifier.navigationBarsPadding().verticalScroll(rememberScrollState())
+            } else Modifier
             Row(Modifier.fillMaxSize().padding(horizontal = 32.dp), horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f).padding(end = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     QrCodeBox(bitmap, qqBackground = true)
                     AdditionalQrCountdown(bitmap, secondsRemaining)
                 }
-                Column(Modifier.weight(1f).padding(start = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    AdditionalLoginStatus(status, bitmap, context) { showImport = true }
+                Column(Modifier.weight(1f).then(statusScroll).padding(start = 32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    AdditionalLoginStatus(status, bitmap, context, onImport = { showImport = true }, onImportBackup = onImportBackup)
                 }
             }
         } else {
@@ -110,7 +117,7 @@ internal fun AdditionalPlatformLoginPage(platform: MusicPlatform, onBack: () -> 
                 QrCodeBox(bitmap, qqBackground = true)
                 AdditionalQrCountdown(bitmap, secondsRemaining)
                 Spacer(Modifier.height(24.dp))
-                AdditionalLoginStatus(status, bitmap, context) { showImport = true }
+                AdditionalLoginStatus(status, bitmap, context, onImport = { showImport = true }, onImportBackup = onImportBackup)
             }
         }
     }
@@ -139,11 +146,15 @@ private fun AdditionalQrCountdown(bitmap: Bitmap?, secondsRemaining: Int) {
 }
 
 @Composable
-private fun AdditionalLoginStatus(status: String, bitmap: Bitmap?, context: android.content.Context, onImport: () -> Unit) {
+private fun AdditionalLoginStatus(
+    status: String,
+    bitmap: Bitmap?,
+    context: android.content.Context,
+    onImport: () -> Unit,
+    onImportBackup: (() -> Unit)?,
+) {
     Text(status, textAlign = TextAlign.Center, color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f))
     Spacer(Modifier.height(16.dp))
     SaveLoginQrButton(bitmap, context)
-    Spacer(Modifier.height(8.dp))
-    Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) { Text("导入登录信息") }
-    ScanCredentialQrButton()
+    LoginImportButtons(onImport, onImportBackup)
 }

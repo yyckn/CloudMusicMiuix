@@ -604,12 +604,15 @@ fun ArtistPage(
                                     loadMoreSongs()
                                 }
                             }
+                            val rowColors = com.hypermusic.miuix.ui.components.songRowColors(
+                                track.id == currentTrack?.id && track.source == currentTrack.source,
+                            )
                             Card(
                                 modifier = Modifier.animateItem()
                                     .fillMaxWidth()
                                     .padding(horizontal = 12.dp, vertical = 4.dp),
                                 colors = CardDefaults.defaultColors(
-                                    color = com.hypermusic.miuix.ui.components.songRowBackground(track.id == currentTrack?.id && track.source == currentTrack?.source)
+                                    color = rowColors.background
                                 ),
                                 pressFeedbackType = PressFeedbackType.Sink,
                                 showIndication = true,
@@ -635,7 +638,7 @@ fun ArtistPage(
                                             Text(
                                                 text = formatDuration(track.duration),
                                                 fontSize = 12.sp,
-                                                color = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                                color = rowColors.detail
                                             )
                                             Spacer(modifier = Modifier.width(8.dp))
                                             IconButton(
@@ -649,7 +652,7 @@ fun ArtistPage(
                                                     imageVector = MiuixIcons.More,
                                                     contentDescription = "更多",
                                                     modifier = Modifier.size(20.dp),
-                                                    tint = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.5f)
+                                                    tint = rowColors.detail
                                                 )
                                             }
                                         }
@@ -659,7 +662,7 @@ fun ArtistPage(
                                         text = track.title,
                                         fontSize = MiuixTheme.textStyles.headline1.fontSize,
                                         fontWeight = FontWeight.Medium,
-                                        color = if (track.id == currentTrack?.id && track.source == currentTrack?.source) MiuixTheme.colorScheme.primary else MiuixTheme.colorScheme.onSurface,
+                                        color = rowColors.title,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
@@ -670,11 +673,11 @@ fun ArtistPage(
                                             Text(
                                                 text = "VIP",
                                                 fontSize = 10.sp,
-                                                color = MiuixTheme.colorScheme.primary,
+                                                color = rowColors.accent,
                                                 modifier = Modifier
                                                     .border(
                                                         width = 1.dp,
-                                                        color = MiuixTheme.colorScheme.primary,
+                                                        color = rowColors.accent,
                                                         shape = RoundedCornerShape(4.dp)
                                                     )
                                                     .padding(horizontal = 4.dp, vertical = 1.dp)
@@ -684,7 +687,7 @@ fun ArtistPage(
                                         Text(
                                             text = "${track.artist} - ${track.album}",
                                             fontSize = MiuixTheme.textStyles.body2.fontSize,
-                                            color = if (track.id == currentTrack?.id && track.source == currentTrack?.source) MiuixTheme.colorScheme.primary.copy(alpha = 0.7f) else MiuixTheme.colorScheme.onSurface.copy(alpha = 0.6f),
+                                            color = rowColors.summary,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -828,7 +831,7 @@ fun ArtistPage(
                 // 歌手与专辑区域
                 item { TrackPlayNextSection(selectedTrack) { showMoreSheet = false; onPlayNext(it) } }
 
-                item { SmallTitle("歌手与专辑") }
+                item { SmallTitle("歌曲信息") }
                 item {
                     Card(
                         modifier = Modifier

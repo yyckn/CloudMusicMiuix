@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import top.yukonga.miuix.kmp.preference.SwitchPreference
 import top.yukonga.miuix.kmp.preference.WindowDropdownPreference
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Link
 
 @Composable
 fun LyricSettingsPage(
@@ -48,7 +50,8 @@ fun LyricSettingsPage(
     onWordByWordLyricsChanged: () -> Unit = {},
     onLyricSettingsChanged: () -> Unit = {},
     onManageLyricUpgradesClick: () -> Unit = {},
-    onExclusionRulesClick: () -> Unit = {}
+    onExclusionRulesClick: () -> Unit = {},
+    onLyriconAdapterClick: () -> Unit = {},
 ) {
     val scrollBehavior = MiuixScrollBehavior()
     var wordByWord by remember { mutableStateOf(ThemeSettings.wordByWordLyrics) }
@@ -189,6 +192,17 @@ fun LyricSettingsPage(
                             onClick = onExclusionRulesClick
                         )
                     }
+                }
+            }
+
+            item { SmallTitle("歌词接口适配") }
+            item {
+                Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp)) {
+                    ArrowPreference(
+                        title = "歌词接口适配",
+                        startAction = { Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(24.dp)) },
+                        onClick = onLyriconAdapterClick,
+                    )
                 }
             }
         }

@@ -14,6 +14,7 @@ import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import com.hypermusic.miuix.data.model.Track
 import java.util.UUID
+import java.io.File
 
 /** 不保存临时播放链接或登录凭证，任务重试时重新获取。 */
 data class DownloadEntry(
@@ -55,6 +56,33 @@ object Downloads {
         if (entries.any { it.state == "complete" && OfflineLibrary.needsRepair(it) }) OfflineMetadataWorker.schedule(context)
     }
     @Synchronized private fun save() { prefs.edit().putString("entries", gson.toJson(entries)).commit() }
+
+    @Synchronized internal fun restoreCompleted(entry: DownloadEntry, audio: File, assets: Map<String, File>, extension: String): Boolean {
+        val identities = listOfNotNull(entry.track, entry.originalTrack)
+        if (entries.any { existing ->
+                (existing.state != "complete" || File(existing.path).isFile) &&
+                    listOfNotNull(existing.track, existing.originalTrack).any { current ->
+                        identities.any { sameDownloadSong(current, it) }
+                    }
+            }) return false
+        val id = UUID.randomUUID().toString()
+        val target = context.filesDir.resolve("downloads/$id.$extension")
+        val assetDir = context.filesDir.resolve("downloads/assets/$id")
+        try {
+            audio.copyTo(target)
+            assets.forEach { (name, file) -> file.copyTo(assetDir.resolve(name)) }
+            val restored = entry.copy(id = id, state = "complete", bytes = target.length(), total = target.length(),
+                path = target.absolutePath, accountId = null, message = "", replaces = emptyList(), allowMobile = false, waitForWifi = false)
+            val updated = listOf(restored) + entries
+            check(prefs.edit().putString("entries", gson.toJson(updated)).commit()) { "无法保存本地歌曲记录" }
+            entries = updated
+            return true
+        } catch (error: Exception) {
+            target.delete()
+            assetDir.deleteRecursively()
+            throw error
+        }
+    }
     @Synchronized fun update(id: String, transform: (DownloadEntry) -> DownloadEntry) {
         if (entries.none { it.id == id }) return
         entries = entries.map { if (it.id == id) transform(it) else it }

@@ -111,10 +111,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.sp
 import coil.imageLoader
-import coil.request.ImageRequest
 import androidx.compose.animation.EnterExitState
 import com.hypermusic.miuix.ui.components.LocalCoverVisibilityScope
 import com.hypermusic.miuix.ui.components.LocalPlayerCoverDrag
+import com.hypermusic.miuix.ui.components.LocalPlayerForegroundAlpha
+import com.hypermusic.miuix.ui.components.PlayerFadeDistance
 import com.hypermusic.miuix.ui.components.playerCoverKey
 import coil.request.SuccessResult
 import com.hypermusic.miuix.data.model.Track
@@ -268,28 +269,7 @@ fun PlayerPage(
     val sharedCoverKey = playerCoverKey(track)
     LaunchedEffect(trackCoverKey) {
         val loadingKey = trackCoverKey
-        val url = track?.imgUrl?.let { cover ->
-            if (track.source == "qqmusic" && cover.startsWith("https://y.gtimg.cn/music/photo_new/T002R"))
-                cover.replace(Regex("T002R(?:300x300|800x800)M000"), "T002R1500x1500M000")
-            else cover
-        }
-        if (url.isNullOrEmpty()) {
-            coverBitmap = null
-            coverBitmapKey = loadingKey
-            return@LaunchedEffect
-        }
-        val request = ImageRequest.Builder(context)
-            .data(track?.let { com.hypermusic.miuix.data.download.OfflineLibrary.cover(it) } ?: url)
-            .size(if (track?.source == "qqmusic") 1500 else 1080)
-            .memoryCacheKey("player_cover_$url")
-            .diskCacheKey(url)
-            .build()
-        val firstResult = com.hypermusic.miuix.data.cache.ImageCaches.get(context, com.hypermusic.miuix.data.cache.ImageCaches.Kind.COVER).execute(request)
-        val result = if (firstResult !is SuccessResult && track?.source == "qqmusic" && url.contains("T002R1500x1500M000")) {
-            val fallbackUrl = url.replace("T002R1500x1500M000", "T002R800x800M000")
-            com.hypermusic.miuix.data.cache.ImageCaches.get(context, com.hypermusic.miuix.data.cache.ImageCaches.Kind.COVER).execute(ImageRequest.Builder(context).data(fallbackUrl).size(800)
-                .memoryCacheKey("player_cover_$fallbackUrl").diskCacheKey(fallbackUrl).build())
-        } else firstResult
+        val result = track?.let { com.hypermusic.miuix.data.cache.PlayerArtwork.load(context, it) }
         when (result) {
             is SuccessResult -> {
                 val drawable = result.drawable
@@ -405,6 +385,7 @@ fun PlayerPage(
     val isPlaying = playerState.isPlaying
     val sheetTransition = LocalCoverVisibilityScope.current?.transition
     val coverDrag = LocalPlayerCoverDrag.current
+    val foregroundAlpha = LocalPlayerForegroundAlpha.current
     val coverIsSettled = coverDrag?.session == null && coverDrag?.isOpening != true && (sheetTransition == null ||
         (sheetTransition.currentState == EnterExitState.Visible && sheetTransition.targetState == EnterExitState.Visible))
     
@@ -536,6 +517,9 @@ fun PlayerPage(
         val configuration = LocalConfiguration.current
         val screenHeight = configuration.screenHeightDp.dp
         val screenWidth = configuration.screenWidthDp.dp
+        val foreground = Modifier.graphicsLayer {
+            alpha = foregroundAlpha(screenHeight.toPx(), PlayerFadeDistance.toPx())
+        }
         val topPadding = paddingValues.calculateTopPadding()
         // 判断是否是平板（宽度大于600dp）
         val isTablet = screenWidth > 600.dp
@@ -557,7 +541,6 @@ fun PlayerPage(
         val isSmallScreen = imageSize < 64.dp
 
         Box(modifier = Modifier.fillMaxSize()) {
-            // 背景图片（封面放大铺满，模糊，压暗）
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -601,6 +584,7 @@ fun PlayerPage(
                                 .fillMaxHeight()
                                 .fillMaxWidth(0.55f)
                                 .align(Alignment.CenterStart)
+                                .then(foreground)
                                 .graphicsLayer {
                                     compositingStrategy = CompositingStrategy.Offscreen
                                 }
@@ -635,6 +619,7 @@ fun PlayerPage(
                                 .fillMaxHeight()
                                 .fillMaxWidth(0.5f)
                                 .align(Alignment.CenterEnd)
+                                .then(foreground)
                                 .padding(top = topPadding)
                         ) {
                             Column(modifier = Modifier.fillMaxSize()) {
@@ -906,6 +891,7 @@ fun PlayerPage(
                 
                 Box(
                     modifier = Modifier
+                        .then(foreground)
                         .padding(top = topPadding)
                         .fillMaxSize(),
                     contentAlignment = Alignment.TopCenter
@@ -1182,8 +1168,6 @@ fun PlayerPage(
                     val coverBottomPx = coverCenterY + coverHeightPx / 2
                     
                     Box(modifier = Modifier.fillMaxSize()) {
-                        
-                        // 模糊背景（全屏，覆盖状态栏区域）
                         Crossfade(
                             targetState = coverBitmap,
                             animationSpec = tween(durationMillis = 500),
@@ -1199,9 +1183,9 @@ fun PlayerPage(
                                 contentScale = ContentScale.Crop
                             )
                         }
-                        // 深色蒙版
-                        Box(modifier = Modifier.fillMaxSize().background(playerDim))
-                        
+                        Box(Modifier.fillMaxSize().background(playerDim))
+
+                        Box(Modifier.fillMaxSize().then(foreground)) {
                             // 静态封面
                             val coverCenterY = (titleBottomY + controlsTopY) / 2
                             val coverTopOffset = coverCenterY - coverHeightPx / 2
@@ -1275,16 +1259,14 @@ fun PlayerPage(
                                     contentScale = ContentScale.Crop
                                 )
                                 // 压暗层（跟随蒙版区域，随 DstIn 渐变生效）
-                                Box(
-                                    modifier = Modifier
-                                        .fillMaxSize()
-                                        .background(playerDim)
-                                )
+                                Box(Modifier.fillMaxSize().background(playerDim))
                             }
                         
+                        }
+
                         // 内容层（在封面和蒙版上方）
                         Column(
-                            modifier = Modifier.padding(top = topPadding).fillMaxSize()
+                            modifier = Modifier.then(foreground).padding(top = topPadding).fillMaxSize()
                         ) {
                             // 歌曲标题和信息
                             Row(
@@ -1430,6 +1412,7 @@ fun PlayerPage(
                 // 卡片封面样式（原有手机布局）
                 Column(
                     modifier = Modifier
+                        .then(foreground)
                         .padding(top = topPadding)
                         .fillMaxSize()
                 ) {
@@ -1714,7 +1697,7 @@ fun PlayerPage(
             
             PlayerDragHandle(
                 color = playerText,
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = topPadding),
+                modifier = Modifier.align(Alignment.TopCenter).then(foreground).padding(top = topPadding),
             )
 
             // 播放列表抽屉（作为覆盖层）
@@ -1764,12 +1747,15 @@ fun PlayerPage(
                             contentPadding = PaddingValues(top = 8.dp, bottom = PlaylistSheetLayout.listBottomPadding)
                         ) {
                             items(currentPlaylist) { track ->
+                                val current = playerState.currentTrack
+                                val isPlaying = track.id == current?.id && track.source == current.source
+                                val rowColors = com.hypermusic.miuix.ui.components.songRowColors(isPlaying)
                                 Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(vertical = 4.dp),
                                     colors = CardDefaults.defaultColors(
-                                        color = com.hypermusic.miuix.ui.components.songRowBackground(track.id == playerState.currentTrack?.id && track.source == playerState.currentTrack?.source)
+                                        color = rowColors.background
                                     ),
                                     pressFeedbackType = PressFeedbackType.Tilt,
                                     showIndication = true,
@@ -1780,7 +1766,7 @@ fun PlayerPage(
                                 ) {
                                     TrackItem(
                                         track = track,
-                                        isPlaying = track.id == playerState.currentTrack?.id && track.source == playerState.currentTrack?.source,
+                                        isPlaying = isPlaying,
                                         onClick = {
                                             onPlayTrack(track)
                                             showPlaylistSheet = false
@@ -1829,7 +1815,7 @@ fun PlayerPage(
                     contentPadding = PaddingValues(top = 8.dp, bottom = 40.dp)
                 ) {
                     if (track != null) item {
-                        TrackMoreActions(liked = isCurrentTrackLiked, showTooltips = true,
+                        TrackMoreActions(liked = isCurrentTrackLiked,
                             onShare = { showMoreSheet = false; onShare() },
                             onLike = {
                                 showMoreSheet = false
@@ -1837,7 +1823,7 @@ fun PlayerPage(
                             },
                             track = track,
                             openPlaylistPicker = openPlaylistPicker,
-                            onDownload = { showMoreSheet = false; onDownload() },
+                            onDownload = if (isLocalTrack) null else ({ showMoreSheet = false; onDownload() }),
                             onComment = { showMoreSheet = false; onNavigateToComment(track.id, track.title) })
                     }
                     // 歌曲区域
@@ -1860,7 +1846,7 @@ fun PlayerPage(
                                 onSelectedIndexChange = { viewModel.updateAudioQualityIndex(it) }
                             )
                             com.hypermusic.miuix.ui.components.LoudnessPreference()
-                            ArrowPreference(title = "音效", startAction = { SettingsItemIcon(R.drawable.ic_md3_equalizer) }, onClick = {
+                            ArrowPreference(title = "音效", startAction = { SettingsItemIcon(R.drawable.ic_miuix_audio) }, onClick = {
                                 showMoreSheet = false
                                 onNavigateToSoundEffects()
                             })
@@ -1912,7 +1898,11 @@ fun PlayerPage(
                     item {
                         Card(modifier = Modifier.padding(horizontal = 12.dp).padding(bottom = 12.dp),
                             colors = CardDefaults.defaultColors(color = MiuixTheme.colorScheme.surfaceContainer)) {
-                            ArrowPreference(title = "匹配歌词", onClick = { showLyricUpgradeSheet = true })
+                            ArrowPreference(
+                                title = "匹配歌词",
+                                startAction = { SettingsItemIcon(R.drawable.ic_miuix_annotation_settings) },
+                                onClick = { showLyricUpgradeSheet = true },
+                            )
                         }
                     }
 

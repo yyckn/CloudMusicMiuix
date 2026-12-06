@@ -1,5 +1,7 @@
 package com.hypermusic.miuix.ui.components
 
+import android.view.RoundedCorner
+import android.view.WindowInsets
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.shape.CornerSize
@@ -41,6 +43,14 @@ internal class PlayerCoverDragState {
     }
 
     var overlayCoordinates: LayoutCoordinates? = null
+        private set
+    var windowCorners by mutableStateOf(PlayerWindowCorners())
+        private set
+    private var miniBarLayout by mutableStateOf<Triple<LayoutCoordinates, Float, MiniPlayerBarStyle>?>(null)
+    val miniBarAnchor: MiniPlayerBarAnchor?
+        get() = miniBarLayout?.let { (source, radius, style) -> barAnchor(source, radius, style) }
+    var motionAnchor by mutableStateOf<MiniPlayerBarAnchor?>(null)
+        private set
     var sheetCoordinates: LayoutCoordinates? = null
     var sheetContentCoordinates: LayoutCoordinates? = null
     var mini: Endpoint? = null
@@ -53,20 +63,66 @@ internal class PlayerCoverDragState {
         private set
     var openingRolledBack by mutableStateOf(false)
         private set
+    var isClosing by mutableStateOf(false)
+        private set
+    val dragOpenProgress: Float get() = when {
+        isOpening -> progress
+        isClosing -> 1f - progress
+        else -> 0f
+    }
     val viewportHeight: Int get() = overlayCoordinates?.takeIf { it.isAttached }?.size?.height ?: 0
+    val viewportSize get() = overlayCoordinates?.takeIf { it.isAttached }?.size?.toSize()
 
-    fun distanceFromBottom(source: LayoutCoordinates?, position: Offset): Float {
-        val viewport = overlayCoordinates?.takeIf { it.isAttached } ?: return 0f
-        if (source == null || !source.isAttached) return 0f
-        return (viewport.size.height - viewport.localPositionOf(source, position).y).coerceAtLeast(0f)
+    fun updateViewport(coordinates: LayoutCoordinates, insets: WindowInsets?) {
+        overlayCoordinates = coordinates
+        fun radius(position: Int) = insets?.getRoundedCorner(position)?.radius?.toFloat() ?: 0f
+        windowCorners = PlayerWindowCorners(
+            topLeft = radius(RoundedCorner.POSITION_TOP_LEFT),
+            topRight = radius(RoundedCorner.POSITION_TOP_RIGHT),
+            bottomRight = radius(RoundedCorner.POSITION_BOTTOM_RIGHT),
+            bottomLeft = radius(RoundedCorner.POSITION_BOTTOM_LEFT),
+        )
+    }
+    var openingDistance = 0f
+        private set
+    var motionDistance = 0f
+        private set
+
+    fun barAnchor(source: LayoutCoordinates, radius: Float, style: MiniPlayerBarStyle): MiniPlayerBarAnchor? {
+        val viewport = overlayCoordinates?.takeIf { it.isAttached } ?: return null
+        if (!source.isAttached || source.size.width <= 0 || source.size.height <= 0) return null
+        return MiniPlayerBarAnchor(Rect(viewport.localPositionOf(source, Offset.Zero), source.size.toSize()), radius, style)
     }
 
-    fun start() {
+    fun registerMiniBar(source: LayoutCoordinates, radius: Float, style: MiniPlayerBarStyle) {
+        miniBarLayout = Triple(source, radius, style)
+    }
+
+    fun distanceToMiniBar(fallback: Float, anchor: MiniPlayerBarAnchor? = miniBarAnchor): Float =
+        anchor?.bounds?.top?.takeIf { it > 0f }?.coerceAtMost(fallback) ?: fallback
+
+    fun closingTravelDistance(fallback: Float): Float {
+        val anchor = miniBarAnchor ?: motionAnchor
+        return if (anchor?.style == MiniPlayerBarStyle.FloatingExpanded && anchor == motionAnchor && openingDistance > 0f) {
+            openingDistance.coerceAtMost(fallback)
+        } else distanceToMiniBar(fallback, anchor)
+    }
+
+    fun start(distance: Float) {
+        motionAnchor = miniBarAnchor ?: motionAnchor
+        motionDistance = distance
+        isClosing = true
         startCover(opening = false)
     }
 
-    fun beginOpening(): Boolean {
+    fun beginOpening(anchor: MiniPlayerBarAnchor?, fingerY: Float): Boolean {
         if (isOpening || session != null || viewportHeight == 0) return false
+        motionAnchor = anchor ?: miniBarAnchor
+        val top = distanceToMiniBar(viewportHeight.toFloat(), motionAnchor)
+        openingDistance = if (motionAnchor?.style == MiniPlayerBarStyle.FloatingExpanded) {
+            (top + fingerY).coerceIn(1f, viewportHeight.toFloat())
+        } else top
+        motionDistance = openingDistance
         openingRolledBack = false
         progress = 0f
         isOpening = true
@@ -118,14 +174,20 @@ internal class PlayerCoverDragState {
         }
     }
 
-    fun update(offset: Float, height: Int) {
-        progress = (offset / height.coerceAtLeast(1)).coerceIn(0f, 1f)
+    fun updateClosing(offset: Float, distance: Float) {
+        progress = playerSheetTravelFraction(offset, distance)
+    }
+
+    fun updateOpening(fingerTravel: Float) {
+        progress = playerSheetTravelFraction(fingerTravel, openingDistance)
     }
 
     fun finish() {
         session = null
         progress = 0f
         openingRolledBack = false
+        isClosing = false
+        motionAnchor = null
     }
 
     private fun LayoutCoordinates.endpointBounds(endpoint: Endpoint): Rect? {
@@ -135,15 +197,11 @@ internal class PlayerCoverDragState {
     }
 }
 
-internal class PlayerOpeningDrag(private val startGap: Float) {
-    private var hasCaughtUp = false
+internal fun playerSheetTravelFraction(travel: Float, distance: Float): Float =
+    (travel / distance.coerceAtLeast(1f)).coerceIn(0f, 1f)
 
-    fun sheetTravel(fingerTravel: Float): Float {
-        if (fingerTravel >= startGap) hasCaughtUp = true
-        val travel = if (hasCaughtUp) startGap + fingerTravel else fingerTravel * 2f
-        return travel.coerceAtLeast(0f)
-    }
-}
+internal fun playerSheetAlpha(travel: Float, fadeDistance: Float, travelRange: Float = fadeDistance): Float =
+    playerSheetTravelFraction(travel, minOf(fadeDistance, travelRange))
 
 internal fun shouldExpandPlayer(progress: Float, upwardVelocity: Float, flingThreshold: Float): Boolean = when {
     upwardVelocity >= flingThreshold -> true

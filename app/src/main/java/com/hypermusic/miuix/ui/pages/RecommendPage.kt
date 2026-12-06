@@ -55,6 +55,8 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import com.hypermusic.miuix.ui.components.BlurredBar
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
+import com.hypermusic.miuix.ui.components.recommendationRowPadding
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
 import com.hypermusic.miuix.ui.components.rememberPageBlurBackdrop
 import com.hypermusic.miuix.ui.components.sharedCover
@@ -150,9 +152,9 @@ fun RecommendPage(
                     largeTitle = "推荐",
                     color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
                     scrollBehavior = scrollBehavior,
-                defaultWindowInsetsPadding = false,
-
-            )
+                    defaultWindowInsetsPadding = false,
+                    contentStartPadding = LocalWideNavigationStartInset.current,
+                )
             }
         }
     ) { paddingValues ->
@@ -181,7 +183,7 @@ fun RecommendPage(
                     contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()) + 8.dp, bottom = FeedBottomPads.More)
                 ) {
                     if (showSearchAction) item { SearchEntry(onSearchClick) }
-                    item { SmallTitle("专属推荐") }
+                    item { SmallTitle("专属推荐", Modifier.padding(start = LocalWideNavigationStartInset.current)) }
 
                     // 2. 播放模式（仅卡片，无标题/解释）
                     item {
@@ -323,7 +325,7 @@ internal fun HomeSection(
     }
     val placeholderColor = MiuixTheme.colorScheme.onSurface.copy(alpha = 0.08f)
     Column(modifier = Modifier.fillMaxWidth()) {
-        SmallTitle(title)
+        SmallTitle(title, Modifier.padding(start = LocalWideNavigationStartInset.current))
         Box(Modifier.fillMaxWidth().padding(bottom = 12.dp)
             .heightIn(min = if (lastCardTitle != null) placeholderHeight else 0.dp)) {
             // Paint only unused viewport space; placeholders are never LazyRow items.
@@ -359,7 +361,7 @@ internal fun HomeSection(
                 state = rowState,
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp)
+                contentPadding = recommendationRowPadding()
             ) {
                 content()
             }
@@ -377,14 +379,14 @@ internal fun <T> TabletHomeSection(
     card: @Composable (T, Modifier) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        SmallTitle(title)
+        SmallTitle(title, Modifier.padding(start = LocalWideNavigationStartInset.current))
         BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)) {
-            val cardWidth = (maxWidth / 3.2f).coerceIn(220.dp, 300.dp)
+            val cardWidth = ((maxWidth - LocalWideNavigationStartInset.current) / 3.2f).coerceIn(220.dp, 300.dp)
             val columns = (cards.size + 1) / 2
             LazyRow(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                contentPadding = PaddingValues(horizontal = 12.dp)
+                contentPadding = recommendationRowPadding()
             ) {
                 items(columns) { columnIndex ->
                     val top = cards[columnIndex]
@@ -583,7 +585,7 @@ private fun PlayModeRow(
     LazyRow(
         modifier = modifier.fillMaxWidth().padding(bottom = 12.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(horizontal = 12.dp)
+        contentPadding = recommendationRowPadding()
     ) {
         item {
             PlayModeCard(

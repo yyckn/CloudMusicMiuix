@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Copyright 2026, compose-miuix-ui contributors
+    SPDX-License-Identifier: Apache-2.0
+    Miuix v0.9.5-rc04: Recent, converted to an Android vector at Regular weight.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M21.005 11.982Q21.005 9.546 19.795 7.471Q18.586 5.395 16.52 4.186Q14.454 2.977 12 2.977Q9.546 2.977 7.48 4.186Q5.414 5.395 4.205 7.471Q2.995 9.546 2.995 11.982Q2.995 14.436 4.205 16.502Q5.414 18.568 7.48 19.786Q9.546 21.005 12 21.005Q14.454 21.005 16.52 19.786Q18.586 18.568 19.795 16.502Q21.005 14.436 21.005 11.982ZM11.405 11.982V6.009Q11.405 5.792 11.504 5.702Q11.603 5.612 11.838 5.612H12.162Q12.397 5.612 12.496 5.702Q12.595 5.792 12.595 6.009V11.386H16.71Q16.908 11.386 17.008 11.495Q17.107 11.603 17.107 11.765V12.217Q17.107 12.379 17.008 12.487Q16.908 12.595 16.71 12.595H11.82Q11.567 12.595 11.486 12.451Q11.405 12.307 11.405 11.982Z" />
+</vector>

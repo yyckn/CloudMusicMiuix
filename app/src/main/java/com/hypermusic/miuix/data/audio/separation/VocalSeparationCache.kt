@@ -44,9 +44,9 @@ class VocalSeparationCache(
         const val CHANNELS = 2
         const val CAPACITY_PREF = "vocal_separation_gb"
         const val DEFAULT_CAPACITY_GB = 2
-        private const val VOCALS_FILE = "vocals.pcm"
-        private const val INST_FILE = "instrumental.pcm"
-        private const val META_FILE = "meta.json"
+        internal const val VOCALS_FILE = "vocals.pcm"
+        internal const val INST_FILE = "instrumental.pcm"
+        internal const val META_FILE = "meta.json"
 
         fun entryId(songKey: String, modelId: String): String {
             val digest = MessageDigest.getInstance("SHA-256")
@@ -58,7 +58,28 @@ class VocalSeparationCache(
     fun entryDirectory(id: String): File = File(rootDir, id)
     fun vocalsFile(id: String): File = File(entryDirectory(id), VOCALS_FILE)
     fun instrumentalFile(id: String): File = File(entryDirectory(id), INST_FILE)
-    private fun metaFile(id: String): File = File(entryDirectory(id), META_FILE)
+    internal fun metaFile(id: String): File = File(entryDirectory(id), META_FILE)
+
+    @Synchronized
+    internal fun restoreBackupEntry(staging: File): Boolean {
+        val metadata = JSONObject(staging.resolve(META_FILE).readText())
+        val songKey = metadata.optString("songKey")
+        val modelId = metadata.optString("modelId")
+        val vocals = staging.resolve(VOCALS_FILE)
+        val instrumental = staging.resolve(INST_FILE)
+        val length = vocals.length()
+        val frameSize = CHANNELS * Short.SIZE_BYTES
+        check(songKey.isNotBlank() && modelId.isNotBlank() &&
+            metadata.optInt("sampleRate") == SAMPLE_RATE && metadata.optInt("channels") == CHANNELS &&
+            length > 0 && length == instrumental.length() && length % frameSize == 0L &&
+            metadata.optLong("totalFrames") == length / frameSize) { "人声分离备份音轨无效" }
+        val id = entryId(songKey, modelId)
+        if (hasValidEntry(id) && readMeta(id) != null) return false
+        val target = entryDirectory(id)
+        rootDir.mkdirs()
+        check(target.deleteRecursively() && staging.renameTo(target)) { "无法恢复人声分离音轨" }
+        return true
+    }
 
     fun hasValidEntry(id: String): Boolean {
         val vocals = vocalsFile(id)

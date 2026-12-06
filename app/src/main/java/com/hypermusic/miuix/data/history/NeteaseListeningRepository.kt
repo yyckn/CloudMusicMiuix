@@ -48,10 +48,11 @@ object NeteaseListeningRepository {
             if (type == "year") { add("total"); if (current) add("year") }
         }
         val endTime = end.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        val recentRequest = ListeningHistory.nextCloudRequest()
         val results = fetchSections(names, type, endTime, account, fetch)
         val sections = results.mapNotNull { (name, result) -> result.getOrNull()?.let { name to it } }.toMap()
         val errors = results.mapNotNull { (_, result) -> result.exceptionOrNull()?.message }.distinct()
-        sections["recent"]?.let { ListeningHistory.saveCloud(account, CloudListeningParser.recent(it)) }
+        sections["recent"]?.let(CloudListeningParser::recentSnapshot)?.let { ListeningHistory.saveCloud(account, it, recentRequest) }
         val previous = cached(context, account, type, start, end)
         val retained = previous?.sections.orEmpty().filterKeys { it !in sections && it in names }
         val snapshot = ListeningCloudSnapshot(account, type, start.toString(), end.toString(), retained + sections, errors, System.currentTimeMillis(), retained.isNotEmpty())

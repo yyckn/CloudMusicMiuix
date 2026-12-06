@@ -45,13 +45,12 @@ fun CloudMusicMiuixTheme(content: @Composable () -> Unit) {
         val themedContent: @Composable () -> Unit = {
         CompositionLocalProvider(
             LocalDensity provides Density(density.density * ThemeSettings.pageScale, density.fontScale),
-            LocalEnableBlur provides (ThemeSettings.useFloatingBar || ThemeSettings.gaussianBlurEnabled),
+            LocalEnableBlur provides (ThemeSettings.useSoftGlass || ThemeSettings.gaussianBlurEnabled),
             content = {
                 top.yukonga.miuix.kmp.material.SoftGlassTheme(
-                    enabled = ThemeSettings.controlStyleIndex == 0,
+                    enabled = ThemeSettings.useSoftGlass,
                     isDark = dark,
-                    content = content
-                )
+                ) { BackgroundPhotoHost(content) }
             }
         )
         }

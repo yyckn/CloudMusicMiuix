@@ -18,13 +18,17 @@ object ThemeSettings {
     const val SOURCE_ACCENT_INDEX = 16
     private const val PREFS_NAME = "theme_settings"
     private const val KEY_THEME_MODE = "theme_mode"
-    private const val KEY_USE_FLOATING_BAR = "use_floating_bar"
     private const val KEY_GAUSSIAN_BLUR = "gaussian_blur_enabled"
     private const val KEY_FLOATING_BAR_ALIGNMENT = "floating_bar_alignment"
     private const val KEY_AUTO_COLLAPSE_FLOATING_PLAYER = "auto_collapse_floating_player"
     private const val KEY_LIQUID_GLASS_EFFECT = "liquid_glass_effect"
     private const val KEY_DEFAULT_HOME_PAGE = "default_home_page"
     private const val KEY_CONTROL_STYLE = "control_style"
+    private const val KEY_NAVIGATION_BAR_STYLE = "navigation_bar_style"
+    private const val KEY_GLASS_RAIL_EXPANDED = "glass_rail_expanded"
+    private const val KEY_BACKGROUND_PHOTO = "background_photo_enabled"
+    private const val KEY_BACKGROUND_TRANSPARENCY = "background_transparency"
+    private const val KEY_BACKGROUND_BLUR = "background_blur"
     private const val KEY_FOLLOW_MONET = "follow_monet"
     private const val KEY_LYRIC_FONT_SIZE = "lyric_font_size"
     private const val KEY_LYRIC_TRANSLATION_RATIO = "lyric_translation_ratio"
@@ -33,6 +37,7 @@ object ThemeSettings {
     private const val KEY_VINYL_SWIPE_ACTION = "vinyl_swipe_action"
     private const val KEY_SMALL_SCREEN_COVER_STYLE = "small_screen_cover_style"
     private const val KEY_LARGE_SCREEN_COVER_STYLE = "large_screen_cover_style"
+    private const val DEFAULT_LARGE_SCREEN_COVER_STYLE = 0
     private const val KEY_LARGE_SCREEN_CAR_LAYOUT = "large_screen_car_layout"
     private const val KEY_KEEP_SCREEN_ON = "keep_screen_on"
     private const val KEY_PLAYER_IMMERSIVE_MODE = "player_immersive_mode"
@@ -49,13 +54,10 @@ object ThemeSettings {
     var themeModeIndex by mutableIntStateOf(2)
         private set
 
-    var useFloatingBar by mutableStateOf(true)
-        private set
-
     var gaussianBlurEnabled by mutableStateOf(true)
         private set
 
-    // 悬浮底栏对齐方向: 0=居左, 1=居中, 2=居右
+    // 悬浮导航栏对齐方向: 0=居左, 1=居中, 2=居右
     var floatingBarAlignmentIndex by mutableIntStateOf(1)
         private set
     var floatingBarAlignmentRevision by mutableIntStateOf(0)
@@ -86,6 +88,22 @@ object ThemeSettings {
 
     // 0=柔光玻璃，1=高斯模糊；默认使用柔光玻璃。
     var controlStyleIndex by mutableIntStateOf(0)
+        private set
+    val useSoftGlass: Boolean get() = controlStyleIndex == 0
+    // 0=柔光玻璃，1=液态玻璃；只适用于底部导航栏和迷你播放条。
+    var navigationBarStyleIndex by mutableIntStateOf(0)
+        private set
+    val useSoftGlassBottomBar: Boolean get() = useSoftGlass && navigationBarStyleIndex == 0
+    var glassRailExpanded = true
+        private set
+
+    var backgroundPhotoEnabled by mutableStateOf(false)
+        private set
+    var backgroundPhotoRevision by mutableIntStateOf(0)
+        private set
+    var backgroundTransparency by mutableIntStateOf(DefaultBackgroundTransparency)
+        private set
+    var backgroundBlur by mutableIntStateOf(DefaultBackgroundBlur)
         private set
 
     var predictiveBackEnabled by mutableStateOf(true)
@@ -138,7 +156,7 @@ object ThemeSettings {
         private set
 
     // 封面样式（大屏布局）: 0=卡片, 1=全屏渐变, 3=黑胶
-    var largeScreenCoverStyle by mutableIntStateOf(1)
+    var largeScreenCoverStyle by mutableIntStateOf(DEFAULT_LARGE_SCREEN_COVER_STYLE)
         private set
     var largeScreenCarLayout by mutableStateOf(false)
         private set
@@ -170,7 +188,6 @@ object ThemeSettings {
     fun init(context: Context) {
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         themeModeIndex = prefs?.getInt(KEY_THEME_MODE, 2) ?: 2
-        useFloatingBar = prefs?.getBoolean(KEY_USE_FLOATING_BAR, true) ?: true
         gaussianBlurEnabled = prefs?.getBoolean(KEY_GAUSSIAN_BLUR, true) ?: true
         floatingBarAlignmentIndex = prefs?.getInt(KEY_FLOATING_BAR_ALIGNMENT, 1) ?: 1
         autoCollapseFloatingPlayer = prefs?.getBoolean(KEY_AUTO_COLLAPSE_FLOATING_PLAYER, false) ?: false
@@ -181,6 +198,13 @@ object ThemeSettings {
         colorSpecIndex = (prefs?.getInt("color_spec_index", 1) ?: 1).coerceIn(0, 1)
         defaultHomePageIndex = (prefs?.getInt(KEY_DEFAULT_HOME_PAGE, 0) ?: 0).coerceIn(0, 1)
         controlStyleIndex = (prefs?.getInt(KEY_CONTROL_STYLE, 0) ?: 0).takeIf { it in 0..1 } ?: 0
+        navigationBarStyleIndex = (prefs?.getInt(KEY_NAVIGATION_BAR_STYLE, 0) ?: 0).takeIf { it in 0..1 } ?: 0
+        glassRailExpanded = prefs?.getBoolean(KEY_GLASS_RAIL_EXPANDED, true) ?: true
+        backgroundPhotoEnabled = prefs?.getBoolean(KEY_BACKGROUND_PHOTO, false) ?: false
+        backgroundTransparency = (prefs?.getInt(KEY_BACKGROUND_TRANSPARENCY, DefaultBackgroundTransparency)
+            ?: DefaultBackgroundTransparency).coerceIn(0, 95)
+        backgroundBlur = (prefs?.getInt(KEY_BACKGROUND_BLUR, DefaultBackgroundBlur)
+            ?: DefaultBackgroundBlur).coerceIn(0, 100)
         predictiveBackEnabled = prefs?.getBoolean("predictive_back", true) ?: true
         pageScale = (prefs?.getFloat("page_scale", 1f) ?: 1f).coerceIn(0.8f, 1.1f)
         lyricFontSize = prefs?.getInt(KEY_LYRIC_FONT_SIZE, 32) ?: 32
@@ -189,7 +213,8 @@ object ThemeSettings {
         coverRotationIndex = prefs?.getInt(KEY_COVER_ROTATION, 0) ?: 0
         vinylSwipeAction = (prefs?.getInt(KEY_VINYL_SWIPE_ACTION, 1) ?: 1).coerceIn(0, 1)
         smallScreenCoverStyle = prefs?.getInt(KEY_SMALL_SCREEN_COVER_STYLE, 0) ?: 0
-        val savedLargeScreenStyle = prefs?.getInt(KEY_LARGE_SCREEN_COVER_STYLE, 1) ?: 1
+        val savedLargeScreenStyle = prefs?.getInt(KEY_LARGE_SCREEN_COVER_STYLE, DEFAULT_LARGE_SCREEN_COVER_STYLE)
+            ?: DEFAULT_LARGE_SCREEN_COVER_STYLE
         largeScreenCoverStyle = if (savedLargeScreenStyle == 2) 0 else savedLargeScreenStyle
         largeScreenCarLayout = prefs?.getBoolean(KEY_LARGE_SCREEN_CAR_LAYOUT, savedLargeScreenStyle == 2) ?: false
         if (savedLargeScreenStyle == 2) {
@@ -219,17 +244,42 @@ object ThemeSettings {
         controlStyleIndex = index.coerceIn(0, 1)
         prefs?.edit()?.putInt(KEY_CONTROL_STYLE, controlStyleIndex)?.apply()
     }
+
+    fun updateNavigationBarStyle(index: Int) {
+        navigationBarStyleIndex = index.coerceIn(0, 1)
+        prefs?.edit()?.putInt(KEY_NAVIGATION_BAR_STYLE, navigationBarStyleIndex)?.apply()
+    }
+
+    fun updateGlassRailExpanded(expanded: Boolean) {
+        glassRailExpanded = expanded
+        prefs?.edit()?.putBoolean(KEY_GLASS_RAIL_EXPANDED, expanded)?.apply()
+    }
+    fun updateBackgroundPhotoEnabled(enabled: Boolean) {
+        backgroundPhotoEnabled = enabled
+        prefs?.edit()?.putBoolean(KEY_BACKGROUND_PHOTO, enabled)?.apply()
+    }
+
+    fun reloadBackgroundPhoto() {
+        backgroundPhotoRevision++
+    }
+
+    fun updateBackgroundTransparency(value: Int) {
+        if (value == backgroundTransparency) return
+        backgroundTransparency = value.coerceIn(0, 95)
+        prefs?.edit()?.putInt(KEY_BACKGROUND_TRANSPARENCY, backgroundTransparency)?.apply()
+    }
+
+    fun updateBackgroundBlur(value: Int) {
+        if (value == backgroundBlur) return
+        backgroundBlur = value.coerceIn(0, 100)
+        prefs?.edit()?.putInt(KEY_BACKGROUND_BLUR, backgroundBlur)?.apply()
+    }
     fun updatePredictiveBack(value: Boolean) { predictiveBackEnabled = value; prefs?.edit()?.putBoolean("predictive_back", value)?.apply() }
     fun updatePageScale(value: Float) { pageScale = value.coerceIn(0.8f, 1.1f); prefs?.edit()?.putFloat("page_scale", pageScale)?.apply() }
 
     fun updateThemeModeIndex(index: Int) {
         themeModeIndex = index
         prefs?.edit()?.putInt(KEY_THEME_MODE, index)?.apply()
-    }
-
-    fun updateUseFloatingBar(value: Boolean) {
-        useFloatingBar = value
-        prefs?.edit()?.putBoolean(KEY_USE_FLOATING_BAR, value)?.apply()
     }
 
     fun updateGaussianBlur(value: Boolean) {

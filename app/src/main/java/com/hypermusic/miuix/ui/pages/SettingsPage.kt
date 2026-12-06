@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import com.hypermusic.miuix.ui.components.BlurredBar
+import com.hypermusic.miuix.ui.components.LocalWideNavigationStartInset
 import com.hypermusic.miuix.R
 import com.hypermusic.miuix.ui.components.SettingsItemIcon
 import com.hypermusic.miuix.ui.components.pageLayerBackdrop
@@ -37,11 +38,8 @@ import top.yukonga.miuix.kmp.preference.ArrowPreference
 import top.yukonga.miuix.kmp.theme.MiuixTheme
 import top.yukonga.miuix.kmp.utils.overScrollVertical
 import com.hypermusic.miuix.ui.FeedBottomPads
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Link
 import top.yukonga.miuix.kmp.basic.Icon
 import top.yukonga.miuix.kmp.icon.MiuixIcons
-import top.yukonga.miuix.kmp.icon.extended.Sidebar
 import top.yukonga.miuix.kmp.icon.extended.ConvertFile
 import top.yukonga.miuix.kmp.icon.extended.Tune
 import top.yukonga.miuix.kmp.icon.extended.Music
@@ -63,7 +61,7 @@ fun SettingsPage(
     onCacheSettingsClick: () -> Unit = {},
     onDownloadSettingsClick: () -> Unit = {},
     onAboutClick: () -> Unit,
-    onLyriconAdapterClick: () -> Unit = {},
+    onBackupClick: () -> Unit = {},
     onLyricSettingsClick: () -> Unit = {},
     onManageAccountsClick: () -> Unit = {},
     onListeningHistoryClick: () -> Unit = {},
@@ -117,7 +115,8 @@ fun SettingsPage(
                     largeTitle = "设置",
                     color = if (blurBackdrop != null) Color.Transparent else MiuixTheme.colorScheme.surface,
                     scrollBehavior = scrollBehavior,
-                    defaultWindowInsetsPadding = false
+                    defaultWindowInsetsPadding = false,
+                    contentStartPadding = LocalWideNavigationStartInset.current,
                 )
             }
         }
@@ -141,6 +140,7 @@ fun SettingsPage(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
+                    .padding(start = LocalWideNavigationStartInset.current)
                     .overScrollVertical()
                     .nestedScroll(scrollBehavior.nestedScrollConnection),
                 contentPadding = PaddingValues(top = pageScrollTopInset(paddingValues.calculateTopPadding()), bottom = FeedBottomPads.More),
@@ -153,7 +153,7 @@ fun SettingsPage(
                         ArrowPreference(title = "管理账号", summary = "添加、切换和管理账号", onClick = onManageAccountsClick,
                             startAction = { Icon(MiuixIcons.ConvertFile, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) })
                         if (isNetease) ArrowPreference(title = "听歌记录", summary = "播放历史与听歌足迹", onClick = onListeningHistoryClick,
-                            startAction = { Icon(MiuixIcons.Playlist, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) })
+                            startAction = { SettingsItemIcon(R.drawable.ic_miuix_recent); Spacer(Modifier.width(12.dp)) })
                     }
                 }
                 item { SmallTitle("个性化") }
@@ -164,12 +164,12 @@ fun SettingsPage(
                             .padding(bottom = 12.dp)
                     ) {
                         ArrowPreference(
-                            title = "个性化", startAction = { Icon(MiuixIcons.Sidebar, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) },
-                            summary = "主题色、底栏等",
+                            title = "个性化", startAction = { SettingsItemIcon(R.drawable.ic_miuix_system_personalization); Spacer(Modifier.width(12.dp)) },
+                            summary = "主题色、导航栏等",
                             onClick = onThemeSettingsClick
                         )
                         ArrowPreference(
-                            title = "应用图标和名称", startAction = { SettingsItemIcon(R.drawable.ic_md3_broken_image); Spacer(Modifier.width(12.dp)) },
+                            title = "应用图标和名称", startAction = { SettingsItemIcon(R.drawable.ic_miuix_photos); Spacer(Modifier.width(12.dp)) },
                             onClick = onAppIconClick
                         )
                         ArrowPreference(
@@ -196,11 +196,6 @@ fun SettingsPage(
                             summary = "歌词来源、逐字歌词等",
                             onClick = onLyricSettingsClick
                         )
-                        ArrowPreference(
-                            title = "歌词接口适配",
-                            startAction = { Icon(Icons.Filled.Link, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) },
-                            onClick = onLyriconAdapterClick
-                        )
                     }
                 }
                 item { SmallTitle("缓存和下载") }
@@ -217,6 +212,7 @@ fun SettingsPage(
                             .padding(horizontal = 12.dp)
                             .padding(bottom = 12.dp)
                     ) {
+                        ArrowPreference(title = "备份与恢复", startAction = { Icon(MiuixIcons.File, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) }, onClick = onBackupClick)
                         ArrowPreference(
                             title = "关于", startAction = { Icon(MiuixIcons.Info, contentDescription = null, modifier = Modifier.size(24.dp)); Spacer(Modifier.width(12.dp)) },
                             summary = "HyperMusic v$versionName",

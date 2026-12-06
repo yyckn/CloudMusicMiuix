@@ -63,6 +63,7 @@ import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import com.hypermusic.miuix.R
+import com.hypermusic.miuix.ui.components.SettingsItemIcon
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationEngine
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationMix
 import com.hypermusic.miuix.data.audio.separation.VocalSeparationModel
@@ -121,6 +122,7 @@ internal fun PlayerVocalSeparationControl(trackKey: String, audioReady: Boolean,
                 title = "人声分离",
                 summary = if (status == VocalSeparationStatus.MissingRuntime) "还未下载 ONNX Runtime 推理引擎，点此去下载"
                     else "还未下载人声分离模型，点此去下载",
+                startAction = { SettingsItemIcon(R.drawable.ic_miuix_recording) },
                 onClick = onOpenSettings,
             )
             return
@@ -135,6 +137,7 @@ internal fun PlayerVocalSeparationControl(trackKey: String, audioReady: Boolean,
             ArrowPreference(
                 title = "人声分离",
                 summary = summary,
+                startAction = { SettingsItemIcon(R.drawable.ic_miuix_recording) },
                 enabled = canStart,
                 onClick = VocalSeparationEngine::startSeparation,
             )
@@ -147,6 +150,7 @@ internal fun PlayerVocalSeparationControl(trackKey: String, audioReady: Boolean,
     val textColor = MiuixTheme.colorScheme.onSurfaceVariantSummary
     BasicComponent(
         title = "人声分离",
+        startAction = { SettingsItemIcon(R.drawable.ic_miuix_recording) },
         bottomAction = {
             Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 when (status) {
@@ -521,7 +525,8 @@ internal fun PlayerCoverArtwork(
 
 @Composable
 internal fun PlayerCoverDragOverlay(state: PlayerCoverDragState) {
-    Box(Modifier.fillMaxSize().onGloballyPositioned { state.overlayCoordinates = it }) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    Box(Modifier.fillMaxSize().onGloballyPositioned { state.updateViewport(it, view.rootWindowInsets) }) {
         val session = state.session ?: return@Box
         val angle = (session.artwork.rotation + 180f) % 360f - 180f
         CoverArtworkImage(
